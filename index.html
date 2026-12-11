@@ -401,8 +401,14 @@ td{font-weight:600}
 .ptomode .seg{display:flex;max-width:420px}
 .ptomode .seg button{flex:1;padding:12px 8px}
 .ptomode .hint{margin:8px 0 0}
-.earnTop{margin:0 0 14px}
+.rcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+.earnpanel{padding-top:14px;padding-bottom:16px}
+.earnpanel .label{margin:0 0 10px}
+.earnTop{margin:0}
 .earnTop .hbig{margin-bottom:0}
+.hres .hbig div.otw.ve{background:var(--accent-soft)}
+.hres .hbig div.otw.ve,.hres .hbig div.otw.ve span,.hres .hbig div.otw.ve small{color:var(--ink)}
+.hres .hbig div.otw.ve b{color:var(--accent)}
 .hres .hnow div{background:var(--accent);border-width:3px;padding:12px}
 .hres .hnow div,.hres .hnow span,.hres .hnow b,.hres .hnow small{color:var(--on-accent)}
 .hres .hnow span{font-weight:800;font-size:13.5px}
@@ -560,8 +566,12 @@ td{font-weight:600}
       <p class="hint qend" id="qEndNote" hidden></p>
     </section>
 
+    <div class="rcol">
+    <section class="panel earnpanel" id="earnPanel" hidden>
+      <p class="label">Earned this pay period</p>
+      <div class="hres earnTop" id="earnTop"></div>
+    </section>
     <section class="panel" aria-live="polite">
-      <div class="hres earnTop" id="earnTop" hidden></div>
       <div class="net">
         <div class="cap" id="netCap">Current · take-home this check</div>
         <div class="stamp" id="plateStamp"></div>
@@ -591,6 +601,7 @@ td{font-weight:600}
       </div>
       <p class="note" id="note"></p>
     </section>
+    </div>
   </div>
 
   <section class="panel hourspanel" id="hoursTab" hidden>
@@ -1142,7 +1153,7 @@ const yEndAt=d=>{const y=yrWorked(d);return y&&y.trust?y.hrs:null;};
 function renderPtoMode(){const cut=!!state.mel.ptoCut;$("pmWarn").setAttribute("aria-pressed",String(!cut));$("pmCut").setAttribute("aria-pressed",String(cut));
   $("pmHint").textContent=cut?"Hours past your balance are left off the check.":"The check counts all your vacation and sick as paid. You get a warning if your balance looks short.";}
 function renderVac(s,c){
-  renderPtoMode(); const eT=$("earnTop"); eT.hidden=true;
+  renderPtoMode(); const eT=$("earnTop"), eP=$("earnPanel"); eP.hidden=true;
   const el=$("vRes"), sd=parseDateMDY(s.senDate), raw=(s.senDate||"").trim();
   $("senR").classList.toggle("bad",!!raw&&!sd); $("senR").textContent=raw?(sd?fmtD(sd)+", "+sd.getFullYear():"Check the month, day and 4-digit year"):"";
   const viz=who==="tif"; $("senF").hidden=viz; $("senYrsF").hidden=!viz;
@@ -1201,11 +1212,11 @@ function renderVac(s,c){
     const vNow=st0.vac===null?null:Math.max(0,r1(st0.vac-unV+[0,1].reduce((t,w)=>t+(done(w)?perV[w]:0),0)-usedTo(s.pto)*vx));
     const sNow=st0.sick===null?null:Math.max(0,r1(st0.sick-unS+[0,1].reduce((t,w)=>t+(done(w)?perS[w]-perSL[w]:0),0)-usedTo(s.sickD)));
     nowBox=`<div class="hbig hnow"><div><span>Vacation current balance</span><b>${vNow===null?"–":vNow}</b><small>today, ${mdy(new Date())}</small></div><div><span>Sick current balance</span><b>${sNow===null?"–":sNow}</b><small>today, ${mdy(new Date())}</small></div></div>`;}
-  const earnHtml=(v,vs,k,ks)=>`<div class="otw"><span>Vacation earned</span><b>${v}</b><small>${vs}</small></div><div class="pto"><span>Sick leave earned</span><b>${k}</b><small>${ks}</small></div>`;
+  const earnHtml=(v,vs,k,ks)=>`<div class="otw ve"><span>Vacation earned</span><b>${v}</b><small>${vs}</small></div><div class="pto"><span>Sick leave earned</span><b>${k}</b><small>${ks}</small></div>`;
   const earnNow=earnHtml(addV,sub,addS,lawOn?"1 per 40 hrs worked":sick>=40?"40 done this year":`${r1(sick)} of 40 this year`);
   /* Same two boxes at the top of the Paycheck tab. Pending check: what that period earned, from its History entry. */
-  if(who==="prev"){const h=(state.mel.hist||[]).find(x=>x.pid===PPID);if(h&&h.vacEarned!=null&&h.sickEarned!=null){const os=VC?rng(VC.start,VC.end):"";eT.innerHTML=`<div class="hbig">${earnHtml(h.vacEarned,os,h.sickEarned,os)}</div>`;eT.hidden=false;}}
-  else{eT.innerHTML=`<div class="hbig">${earnNow}</div>`;eT.hidden=false;}
+  if(who==="prev"){const h=(state.mel.hist||[]).find(x=>x.pid===PPID);if(h&&h.vacEarned!=null&&h.sickEarned!=null){const os=VC?rng(VC.start,VC.end):"";eT.innerHTML=`<div class="hbig">${earnHtml(h.vacEarned,os,h.sickEarned,os)}</div>`;eP.hidden=false;}}
+  else{eT.innerHTML=`<div class="hbig">${earnNow}</div>`;eP.hidden=false;}
   el.innerHTML=`<p class="vsrc">${src}</p>${nowBox}<div class="hbig">${earnNow}`+
     /* End-of-period balance boxes: Visualize only (it has no "today"). Current shows the current balance instead. */
     (viz?`<div><span>Vacation ${endLbl}</span><b>${bal===null?"–":bal}</b><small>${bal===null?"add your balance above":endLine(st0.vac,perV,s.pto,vx)}</small></div><div><span>Sick ${endLbl}</span><b>${sbal===null?"–":sbal}</b><small>${sbal===null?"add your balance above":endLine(st0.sick,perS,s.sickD,1)}</small></div>`:"")+`</div>`+
@@ -2038,10 +2049,10 @@ setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
 // What's new: bump NOTES_VERSION and edit NOTES with each update
-const NOTES_VERSION=50;
+const NOTES_VERSION=51;
 const NOTES=[
   'Vacation or sick balance looks short? The app now warns you instead of cutting the check. Change it on the PTO tab',
-  'Vacation earned and Sick leave earned now show on the Paycheck tab',
+  'Vacation earned and Sick leave earned now show on the Paycheck tab, in their own box',
   'WA L&I now matches the stub. Take-home may move a dollar or two',
   'Misc LWOP row: unpaid time that doesn’t count toward the LWOP limits. Add it under the hours grid',
   'Cost-of-living raise: add 10¢ to your hourly rate, starting with the Dec 24 check'

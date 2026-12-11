@@ -396,6 +396,25 @@ td{font-weight:600}
 .calhead h2{font:800 22px/1.1 var(--f-display);letter-spacing:.02em;margin:0;flex:1;text-align:center}
 .calhead .mini{margin:0;min-width:46px;min-height:42px;font-size:32px;line-height:1;padding:0 10px 3px;display:inline-flex;align-items:center;justify-content:center}
 .calhead .mini:disabled{opacity:.3;cursor:default;box-shadow:none}
+.ptomode{margin:6px 0 16px}
+.ptomode .label{margin:0 0 8px}
+.ptomode .seg{display:flex;max-width:420px}
+.ptomode .seg button{flex:1;padding:12px 8px}
+.ptomode .hint{margin:8px 0 0}
+.earnTop{margin:0 0 14px}
+.earnTop .hbig{margin-bottom:0}
+.hres .hnow div{background:var(--accent);border-width:3px;padding:12px}
+.hres .hnow div,.hres .hnow span,.hres .hnow b,.hres .hnow small{color:var(--on-accent)}
+.hres .hnow span{font-weight:800;font-size:13.5px}
+.hres .hnow b{font-size:42px;line-height:1.05}
+.dial{margin:12px 0 0;border:2px solid var(--line);border-radius:12px;padding:0 12px}
+.dial summary{cursor:pointer;font-weight:800;padding:11px 0;list-style:none;display:flex;justify-content:space-between;gap:10px}
+.dial summary::-webkit-details-marker{display:none}
+.dial summary::after{content:"+";font-weight:800}
+.dial[open] summary::after{content:"\2013"}
+.dial ol{margin:0 0 10px;padding-left:20px;font-size:14.5px;line-height:1.5}
+.dial li{margin:0 0 7px}
+.dial p{margin:0 0 12px;font-size:14.5px;line-height:1.5}
 .daynav{display:flex;gap:8px;align-items:stretch}
 .daynav select{flex:0 1 auto;width:auto;min-width:0}
 .daynav .mini{margin:0;min-width:46px;font-size:32px;line-height:1;padding:0 10px 3px;display:inline-flex;align-items:center;justify-content:center}
@@ -542,6 +561,7 @@ td{font-weight:600}
     </section>
 
     <section class="panel" aria-live="polite">
+      <div class="hres earnTop" id="earnTop" hidden></div>
       <div class="net">
         <div class="cap" id="netCap">Current · take-home this check</div>
         <div class="stamp" id="plateStamp"></div>
@@ -624,6 +644,17 @@ td{font-weight:600}
       <div class="field"><label for="sickBal">Sick hours balance</label><input id="sickBal" type="number" step="0.1" min="0" placeholder="0"></div>
     </div>
     <label class="check"><input type="checkbox" id="shift3"> <span>I work 3rd shift</span></label>
+    <div class="ptomode"><p class="label">If vacation or sick runs short</p><div class="seg" role="group" aria-label="If vacation or sick runs short"><button type="button" id="pmWarn" aria-pressed="true">Warn me only</button><button type="button" id="pmCut" aria-pressed="false">Cut the check</button></div><p class="hint" id="pmHint"></p>
+      <details class="dial"><summary>How to dial in your PTO</summary>
+        <ol>
+          <li>On a weekend, after the timekeeping page updates, copy three numbers from it exactly as shown: Vacation Hours Balance, Sick Hours Balance and Earned Since Eligibility Date. Add your seniority date once.</li>
+          <li>Each week, enter your hours the way timekeeping shows them: Regular, OT, vacation and sick, on the right days.</li>
+          <li>The next weekend, compare <b>Current balance</b> below with the timekeeping page. They should match.</li>
+          <li>If they don’t, fix that week’s hours first, then copy the three numbers again.</li>
+          <li>When they match two pay periods in a row, switch to <b>Cut the check</b>.</li>
+        </ol>
+        <p>Until then, stay on Warn me only so a wrong balance never shorts your check.</p>
+      </details></div>
     <div class="hres" id="vRes"></div>
     <div id="lwBox">
       <p class="label lwlab">LWOP (leave without pay)</p>
@@ -688,7 +719,7 @@ const PEOPLE={
 };
 const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const PRESETS={"40":[8,8,8,8,8,0,0],"10":[10,10,10,10,10,0,0],"12":[12,12,12,12,12,0,0],"10s":[10,10,10,10,10,10,0],"10ss":[10,10,10,10,10,10,10]};
-const MED=25.59, DUES=111.70, MNPL=7.51, PFML=0.00807, LTC=0.0058, LNI=0.0835, SSB=184500;
+const MED=25.59, DUES=111.70, MNPL=7.51, PFML=0.00807, PFML_F=0.00543, PFML_M=0.0026416, LTC=0.0058, LNI=0.0957, SSB=184500;
 const num=(v,d)=>(v===""||v==null||isNaN(+v))?d:+v;
 // 2026 federal withholding: annualize, subtract standard deduction, apply brackets, divide by 26
 const TAX={mfj:{std:32200,b:[24800,100800,211400,403550,512450,768700]},single:{std:16100,b:[12400,50400,105700,201775,256225,640600]},hoh:{std:24150,b:[17700,67450,105700,201750,256200,640600]}};
@@ -803,7 +834,7 @@ function dayPay(i,h,p,hol,sh3,o){   // h = Regular row (or all hours worked), o 
 }
 
 // Pure calculation: per-day union rules, two separate weeks
-function calc(p,calOv){
+function calc(p,calOv,forceCut){
   const cal=calOv!==undefined?calOv:(p===state.mel)?CAL:(who==="prev"&&p===state.prev)?PCAL:null; // pay calendar: Current and the pending check
   let st=0,pto=0,ot=0,dt=0,holH=0,holW=0,worked=0;
   const P=Array.from({length:14},(_,k)=>ptoAt(p,k)), H=p.holD||[];
@@ -831,9 +862,10 @@ function calc(p,calOv){
   const r=+p.rate||0;
   // Payroll only pays vacation and sick you have (Nov 12 stub: 15.6 vacation asked, 12.9 paid). The rest goes unpaid.
   // Same check for Current, Visualize and any saved period, so a check reads the same on every screen.
-  let vacCut=0,sickCut=0,vacAvail=null,sickAvail=null;
+  /* Two modes (PTO tab): "warn" (default) pays all vacation and sick and only flags a possible shortage; "cut" leaves the short hours off the check. */
+  let vacCut=0,sickCut=0,vacShort=0,sickShort=0,vacAvail=null,sickAvail=null;
   {let L=null;try{L=(p===state.mel||p===state.tif)?leaveLedger(p):cal?leaveLedger(p,cal.id):null;}catch(e){}
-    if(L){vacCut=L.cutV;sickCut=L.cutS;vacAvail=L.availV;sickAvail=L.availS;}}
+    if(L){vacShort=L.cutV;sickShort=L.cutS;vacAvail=L.availV;sickAvail=L.availS;if(forceCut!==undefined?forceCut:!!state.mel.ptoCut){vacCut=vacShort;sickCut=sickShort;}}}
   const stPay=(st+pto-vacCut-sickCut+leave+holH)*r, otPay=ot*r*1.5, dtPay=dt*r*2;
   const holPay=holW*r*2;
   const gross=stPay+otPay+dtPay+holPay;
@@ -854,12 +886,13 @@ function calc(p,calOv){
   const mcAdd=0.009*(Math.max(0,ytd+fw-200000)-Math.max(0,ytd-200000));
   const mc=0.0145*fw+mcAdd;
   const fica=ss+mc;
-  const pfml=PFML*Math.min(gross,room), ltc=gross*LTC, lni=(worked+pto-vacCut-sickCut+leave+holH)*LNI;   // per paid hour, like the stub
+  /* Paid Leave: family and medical parts are each rounded to the cent, like the stub (8 stubs, Jul-Dec 2026). L&I: per hour actually worked (not holiday pay, vacation, sick or bereavement); 9 stubs match to the cent. */
+  const pfB=Math.min(gross,room), pfml=Math.round(pfB*PFML_F*100)/100+Math.round(pfB*PFML_M*100)/100, ltc=gross*LTC, lni=worked*LNI;
   const duesM=Math.max(0,num(p.duesAmt,0)), mnplM=Math.max(0,num(p.mnpl,0));
   const dues=cal?((cal.duesOn?duesM:0)+(cal.mnplOn?mnplM:0)):(p.dues?duesM+mnplM:0);
   const loan=+p.loan||0;
   const net=gross-med-k-fed-fica-pfml-ltc-lni-dues-loan-oPost-espp-kR-kA;
-  return {vacCut,sickCut,vacAvail,sickAvail,kR,kA,cal,qReset,qAt,qWk,wkndDbl,consEnd,espp,esppPct,days,q0,qEnd,oPre,oPost,credit,st,pto,ot,dt,leave,holH,holW,holPay,worked,r,stPay,otPay,dtPay,gross,k,ftg,fedBase,fed,med,ytd,ytdOld,room,ss,mc,mcAdd,fica,pfml,ltc,lni,duesM,mnplM,dues,loan,net};
+  return {vacCut,sickCut,vacShort,sickShort,vacAvail,sickAvail,kR,kA,cal,qReset,qAt,qWk,wkndDbl,consEnd,espp,esppPct,days,q0,qEnd,oPre,oPost,credit,st,pto,ot,dt,leave,holH,holW,holPay,worked,r,stPay,otPay,dtPay,gross,k,ftg,fedBase,fed,med,ytd,ytdOld,room,ss,mc,mcAdd,fica,pfml,ltc,lni,duesM,mnplM,dues,loan,net};
 }
 
 function read(){
@@ -940,7 +973,7 @@ function renderCal(s){
   $("subLine").textContent=dLeft<=0?`Payday today · ${fmtD(nextPay)}`:dLeft===1?`Payday tomorrow · ${fmtD(nextPay)}`:`Payday in ${dLeft} days · ${fmtD(nextPay)}`;
   $("period").innerHTML=`Pay period <b>${fmtD(C.start)} – ${fmtD(C.end)}</b> · paid <b>${fmtD(C.pay)}</b>${C.est?" (estimated)":""}`+
     `<small>${ord} check in ${C.month}${C.qEndD?` · <span class="q">Budget quarter ends ${fmtD(C.qEndD)}: overtime after that starts the new quarter at 0</span>`:""}${C.pastCard?" · Past the union pay calendar: payday is estimated":""}</small>`;
-  $("duesAuto").textContent=(C.rank===1?`${fmtD(C.pay)} is the 1st check in ${C.month}: union dues come out, MNPL doesn't.`:C.rank===2?`${fmtD(C.pay)} is the 2nd check in ${C.month}: MNPL comes out, union dues don't.`:`${fmtD(C.pay)} is the ${ord} check in ${C.month}: no union dues, MNPL or medical.`)+" ⚠ Based on a few stubs, not yet confirmed.";
+  $("duesAuto").textContent=(C.rank===1?`${fmtD(C.pay)} is the 1st check in ${C.month}: union dues come out, MNPL doesn't.`:C.rank===2?`${fmtD(C.pay)} is the 2nd check in ${C.month}: MNPL comes out, union dues don't.`:`${fmtD(C.pay)} is the ${ord} check in ${C.month}: no union dues, MNPL or medical.`);
   if(who==="mel"&&s.periodId!==CAL.id){
     const [y,m,d]=s.periodId.split("-").map(Number), os=new Date(y,m-1,d);
     $("npText").textContent=`New pay period, clean slate. It started (${fmtD(CAL.start)} – ${fmtD(CAL.end)}). The hours below are from ${fmtD(os)} – ${fmtD(addD(os,13))}.`;
@@ -1106,7 +1139,10 @@ function wkSplit(sickE,cr,yEnd){let toS=0,toV=0,lawX=0;if(sickE<40){sickE=r1(sic
 // The state-law sick posts once per pay period, after payroll runs: seen on the Wednesday after the period ends.
 const lawPostN=periodEnd=>dayN(periodEnd)+6;
 const yEndAt=d=>{const y=yrWorked(d);return y&&y.trust?y.hrs:null;};
+function renderPtoMode(){const cut=!!state.mel.ptoCut;$("pmWarn").setAttribute("aria-pressed",String(!cut));$("pmCut").setAttribute("aria-pressed",String(cut));
+  $("pmHint").textContent=cut?"Hours past your balance are left off the check.":"The check counts all your vacation and sick as paid. You get a warning if your balance looks short.";}
 function renderVac(s,c){
+  renderPtoMode(); const eT=$("earnTop"); eT.hidden=true;
   const el=$("vRes"), sd=parseDateMDY(s.senDate), raw=(s.senDate||"").trim();
   $("senR").classList.toggle("bad",!!raw&&!sd); $("senR").textContent=raw?(sd?fmtD(sd)+", "+sd.getFullYear():"Check the month, day and 4-digit year"):"";
   const viz=who==="tif"; $("senF").hidden=viz; $("senYrsF").hidden=!viz;
@@ -1164,9 +1200,15 @@ function renderVac(s,c){
         if(lawPostN(addD(VC.start,-1))>tN)unS=r1(unS+law);}}
     const vNow=st0.vac===null?null:Math.max(0,r1(st0.vac-unV+[0,1].reduce((t,w)=>t+(done(w)?perV[w]:0),0)-usedTo(s.pto)*vx));
     const sNow=st0.sick===null?null:Math.max(0,r1(st0.sick-unS+[0,1].reduce((t,w)=>t+(done(w)?perS[w]-perSL[w]:0),0)-usedTo(s.sickD)));
-    nowBox=`<div class="hbig hnow"><div><span>Vacation now</span><b>${vNow===null?"–":vNow}</b><small>today, ${mdy(new Date())}</small></div><div><span>Sick now</span><b>${sNow===null?"–":sNow}</b><small>today, ${mdy(new Date())}</small></div></div>`;}
-  el.innerHTML=`<p class="vsrc">${src}</p>${nowBox}<div class="hbig"><div class="otw"><span>Vacation earned</span><b>${addV}</b><small>${sub}</small></div><div class="pto"><span>Sick leave earned</span><b>${addS}</b><small>${lawOn?"1 per 40 hrs worked":sick>=40?"40 done this year":`${r1(sick)} of 40 this year`}</small></div>`+
-    `<div><span>Vacation ${endLbl}</span><b>${bal===null?"–":bal}</b><small>${bal===null?"add your balance above":endLine(viz?st0.vac:rawV,perV,s.pto,vx)}</small></div><div><span>Sick ${endLbl}</span><b>${sbal===null?"–":sbal}</b><small>${sbal===null?"add your balance above":endLine(viz?st0.sick:rawS,perS,s.sickD,1)}</small></div></div>`+
+    nowBox=`<div class="hbig hnow"><div><span>Vacation current balance</span><b>${vNow===null?"–":vNow}</b><small>today, ${mdy(new Date())}</small></div><div><span>Sick current balance</span><b>${sNow===null?"–":sNow}</b><small>today, ${mdy(new Date())}</small></div></div>`;}
+  const earnHtml=(v,vs,k,ks)=>`<div class="otw"><span>Vacation earned</span><b>${v}</b><small>${vs}</small></div><div class="pto"><span>Sick leave earned</span><b>${k}</b><small>${ks}</small></div>`;
+  const earnNow=earnHtml(addV,sub,addS,lawOn?"1 per 40 hrs worked":sick>=40?"40 done this year":`${r1(sick)} of 40 this year`);
+  /* Same two boxes at the top of the Paycheck tab. Pending check: what that period earned, from its History entry. */
+  if(who==="prev"){const h=(state.mel.hist||[]).find(x=>x.pid===PPID);if(h&&h.vacEarned!=null&&h.sickEarned!=null){const os=VC?rng(VC.start,VC.end):"";eT.innerHTML=`<div class="hbig">${earnHtml(h.vacEarned,os,h.sickEarned,os)}</div>`;eT.hidden=false;}}
+  else{eT.innerHTML=`<div class="hbig">${earnNow}</div>`;eT.hidden=false;}
+  el.innerHTML=`<p class="vsrc">${src}</p>${nowBox}<div class="hbig">${earnNow}`+
+    /* End-of-period balance boxes: Visualize only (it has no "today"). Current shows the current balance instead. */
+    (viz?`<div><span>Vacation ${endLbl}</span><b>${bal===null?"–":bal}</b><small>${bal===null?"add your balance above":endLine(st0.vac,perV,s.pto,vx)}</small></div><div><span>Sick ${endLbl}</span><b>${sbal===null?"–":sbal}</b><small>${sbal===null?"add your balance above":endLine(st0.sick,perS,s.sickD,1)}</small></div>`:"")+`</div>`+
     rollNote+yrBox+
     `<div class="hsum"><span>${viz?"A full year at this pace":`By ${fmtD(ann)}, ${ann.getFullYear()} at this pace`}</span><span>+${pv} hrs vacation</span></div>`+
     `<p class="hint" style="margin-top:8px">You earn 1 hr per ${div} paid hrs at ${yrs} yrs. Worked, OT, vacation, sick and holiday hours all count. The first 40 go to sick, the rest to vacation. Sick starts over ${viz?"on your anniversary":fmtD(ann)}.${viz?(nextT?` 1 per ${vacDivisor(nextT)} at ${nextT} yrs.`:""):(yrs<5?" 1 per 16 at 5 yrs.":"")}</p>`;
@@ -1274,7 +1316,7 @@ function render(){renderQEnd();
     (c.dues?row(c.cal?(c.cal.duesOn?"Union dues":"MNPL"):"Union dues + MNPL",c.cal?(c.cal.duesOn?"1st check of the month":"2nd check of the month"):`${money(c.duesM)} + ${money(c.mnplM)}`,money(c.dues)):"")+
     row("WA Paid Leave (PFML)",c.room<=0?"Stopped: past $184,500 for the year":"0.807%",money(c.pfml))+
     row("WA Cares (LTC)","0.58%",money(c.ltc))+
-    row("WA L&I",`${r1(c.worked+c.pto-c.vacCut-c.sickCut+c.leave+c.holH)} paid hrs × $0.0835`,money(c.lni))+
+    row("WA L&I",`${r1(c.worked)} hrs worked × $0.0957`,money(c.lni))+
     `<tr class="tot"><td>Take-home</td><td class="n">${money(c.net)}</td></tr>`;
   const kTotal=(c.k+c.kR+c.kA)*26, match=c.stPay*0.12*26;
   save();
@@ -1916,7 +1958,10 @@ function renderLeave(s){
   if(!L||(L.vac===null&&L.sick===null)||(who==="prev"&&!L.days.length)){if(lwHtml){el.innerHTML=lwHtml;el.hidden=false;}else el.hidden=true;return;}
   const dn=k=>{const VC=vcal();if(!VC)return ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][k%7]+` (week ${k<7?1:2})`;const [y,m,d]=VC.dates[k].split("-").map(Number);return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(y,m-1,d).getDay()]+" "+m+"/"+d;};
   let h=who==="prev"?"":`<span>Left to use this pay period: ${L.vac===null?"":`<b>${r1(Math.max(0,L.leftV))}</b> vacation`}${L.vac!==null&&L.sick!==null?" · ":""}${L.sick===null?"":`<b>${r1(Math.max(0,L.leftS))}</b> sick`}</span>`;
-  L.days.forEach(([k,t,x])=>{h+=`<span class="lw">${dn(k)}: ${x} hrs ${t} won't be paid. You don't have it yet.</span>`;});
+  const cutOn=!!state.mel.ptoCut;
+  L.days.forEach(([k,t,x])=>{h+=`<span class="lw">${dn(k)}: ${x} hrs ${t} ${cutOn?"won't be paid. You don't have it yet.":"may not be paid. Your balance looks short."}</span>`;});
+  if(!cutOn&&L.days.length){let d=0;try{d=calc(s,undefined,false).net-calc(s,undefined,true).net;}catch(e){}
+    h+=`<span class="ls">${d>0.005?`If it isn't paid, take-home is about ${money(d)} less. `:""}If your balance is off, copy your timekeeping page again on the PTO tab.</span>`;}
   if(who==="mel"){const c=s.cpl;if(c){const [y,m,d]=c.split("-").map(Number),age=dayN(new Date())-dayN(new Date(y,m-1,d));
     if(age>14)h+=`<span class="ls">Your balances were copied ${age} days ago. Copy your timekeeping page again so these stay right.</span>`;}}
   el.innerHTML=h+lwHtml;el.hidden=false;}
@@ -1927,7 +1972,8 @@ function copySetup(){read(); const src=state.mel, dst=state.tif;
   write(); render();}
 $("copyCur").onclick=()=>confirmTap($("copyCur"),copySetup);
 $("copyCurVac").onclick=()=>confirmTap($("copyCurVac"),copySetup);
-$("tabPay").onclick=()=>showTab("pay"); $("tabHrs").onclick=()=>showTab("hrs"); $("tabVac").onclick=()=>showTab("vac"); $("tabHist").onclick=()=>showTab("hist"); $("tabCal").onclick=()=>showTab("cal");
+$("tabPay").onclick=()=>showTab("pay"); $("tabHrs").onclick=()=>showTab("hrs"); $("tabVac").onclick=()=>showTab("vac"); $("pmWarn").onclick=()=>{read();state.mel.ptoCut=false;save();render();}; $("pmCut").onclick=()=>{read();state.mel.ptoCut=true;save();render();};
+$("tabHist").onclick=()=>showTab("hist"); $("tabCal").onclick=()=>showTab("cal");
 $("calPrev").onclick=()=>{calM--;if(calM<0){calM=11;calY--;}renderMonth();}; $("calNext").onclick=()=>{calM++;if(calM>11){calM=0;calY++;}renderMonth();}; $("calToday").onclick=()=>{calY=null;renderMonth();};
 document.addEventListener("input",e=>{const el=e.target;if(!el||(el.id!=="lwLast"&&el.id!=="lwLast2"))return;const v=el.value;
   if(!/^[\d\/]*$/.test(v)||!v.split("/").slice(0,-1).every(p=>p.length===2))return;   // typed their own way (like 9/4/2026): leave it
@@ -1992,13 +2038,13 @@ setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
 // What's new: bump NOTES_VERSION and edit NOTES with each update
-const NOTES_VERSION=49;
+const NOTES_VERSION=50;
 const NOTES=[
-  'New Misc LWOP row: unpaid time that doesn’t count toward the LWOP limits. Add it under the hours grid',
-  'Hours Calculator: arrows next to Day step one day at a time',
-  'Calendar tab: paydays, paid holidays and quarter ends through 2027',
-  'Cost-of-living raise: add 10¢ to your hourly rate, starting with the Dec 24 check',
-  'Bereavement, Military and LWOP rows: add one when you need it. Empty ones hide at each new pay period'
+  'Vacation or sick balance looks short? The app now warns you instead of cutting the check. Change it on the PTO tab',
+  'Vacation earned and Sick leave earned now show on the Paycheck tab',
+  'WA L&I now matches the stub. Take-home may move a dollar or two',
+  'Misc LWOP row: unpaid time that doesn’t count toward the LWOP limits. Add it under the hours grid',
+  'Cost-of-living raise: add 10¢ to your hourly rate, starting with the Dec 24 check'
 ];
 function showNotes(){if(!ack){$("ackBox").hidden=false;try{$("ackOk").focus();}catch(e){}return;}if(seen<NOTES_VERSION){$("wnList").innerHTML=NOTES.map(n=>`<li>${n}</li>`).join("");$("whatsnew").hidden=false;try{$("wnOk").focus();}catch(e){}}}
 function closeNotes(){seen=NOTES_VERSION;$("whatsnew").hidden=true;save();}

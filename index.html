@@ -559,6 +559,7 @@ td{font-weight:600}
       <p class="hint" id="duesAuto" hidden></p>
       <div class="row"><div class="field"><label for="q160h">Quarter OT (Current Quarter Hours)</label><input id="q160h" type="number" step="0.5" min="0" placeholder="0"></div><div class="field"><label for="consW">Consecutive Weekends</label><input id="consW" type="number" step="1" min="0" inputmode="numeric" placeholder="0"></div></div>
       <p class="hint asofh" id="asOfQ" hidden></p>
+      <p class="hint" id="consNote" hidden></p>
       <p class="qafter" id="qAfter" hidden></p>
       <p class="hint qend" id="qRollNote" hidden></p>
       <p class="hint qend" id="qEndNote" hidden></p>
@@ -822,7 +823,8 @@ const ptoAt=(p,k)=>(+(p.pto||[])[k]||0)+(+(p.sickD||[])[k]||0)+bvPaid(p,k);   //
 const ptoIn=k=>(+$("p"+k).value||0)+(+$("sk"+k).value||0)+(+$("lw"+k).value||0)+(+$("mx"+k).value||0)+(+$("bv"+k).value||0)+(+$("ml"+k).value||0);   // LWOP takes the place of regular hours too (unpaid)
 
 // Consecutive weekends worked, from the timekeeping page, lined up to the start of this pay period (same "as of" rules as quarter OT).
-function consStart(p){const raw=Math.max(0,Math.floor(num(p.consW,0)));if(p!==state.mel||!CAL)return raw;const off=anchOff(p);
+function consStart(p){return withBox(p,"consW",()=>consStart1(p));}
+function consStart1(p){const raw=Math.max(0,Math.floor(num(p.consW,0)));if(p!==state.mel||!CAL)return raw;const off=anchOff(p);
   const wk=(s,w)=>[5,6].some(i=>((+s.hours[w*7+i]||0)+(+(s.otD||[])[w*7+i]||0))>0);
   if(off===1)return wk(p,0)?Math.max(0,raw-1):0;
   if(off===-1){const pid=p.periodId||CAL.id,[y,m,d]=pid.split("-").map(Number),h=(p.hist||[]).find(x=>x.pid===ymd(addD(new Date(y,m-1,d),-14)));if(h&&h.p)return wk(h.p,1)?raw+1:0;}
@@ -892,7 +894,7 @@ function calc(p,calOv,forceCut){
   // Year-to-date limits: Social Security and WA Paid Leave stop at $184,500; extra 0.9% Medicare over $200,000
   // A YTD typed last year doesn't count for a check paid in the new year (the caps start over).
   const ytdOld=!!(cal&&cal.pay&&p.ytdYr&&cal.pay.getFullYear()>+p.ytdYr&&num(p.ytd,0)>0);
-  const ytd=ytdOld?0:Math.max(0,num(p.ytd,0)), fw=gross-med, room=Math.max(0,SSB-ytd);
+  const ytd=ytdOld?0:Math.max(0,num(p.ytd,0)), fw=Math.max(0,gross-med), room=Math.max(0,SSB-ytd);
   const ss=0.062*Math.min(fw,room);
   const mcAdd=0.009*(Math.max(0,ytd+fw-200000)-Math.max(0,ytd-200000));
   const mc=0.0145*fw+mcAdd;
@@ -910,7 +912,7 @@ function read(){
   const s=state[who];
   s.step2=$("step2").checked; s.q160h=$("q160h").value; s.consW=$("consW").value;
   {const m=$("senM").value.replace(/\D/g,""),d=$("senD").value.replace(/\D/g,""),y=$("senY").value.replace(/\D/g,"");s.senDate=(m||d||y)?`${m}/${d}/${y}`:"";} s.senYrs=$("senYrs").value; s.sickE=$("sickE").value; s.vacBal=$("vacBal").value; s.sickBal=$("sickBal").value; s.shift3=$("shift3").checked;
-  s.hsS=$("hsS").value; s.hsE=$("hsE").value; s.hsL=$("hsL").value; s.hIn=$("hIn").value; s.hOut=$("hOut").value; s.hClaim=$("hLunch").checked; s.hHol=$("hHol").checked;
+  s.hsS=$("hsS").value; s.hsE=$("hsE").value; s.hsL=$("hsL").value; if(who==="prev"||who==="plan"){const m=state.mel;m.hsS=s.hsS;m.hsE=s.hsE;m.hsL=s.hsL;} s.hIn=$("hIn").value; s.hOut=$("hOut").value; s.hClaim=$("hLunch").checked; s.hHol=$("hHol").checked;
   if($("hDay").value!==""){const hv=hdParse($("hDay").value);if(!hv.w||hv.w===who){s.hDay=hv.k;if(hv.w)hdPick={w:hv.w,k:hv.k};}}
   s.espp=$("espp").value; s.k401r=$("k401r").value; s.k401a=$("k401a").value;
   s.credit=$("credit").value; s.oPre=$("oPre").value; s.oPost=$("oPost").value;
@@ -928,6 +930,7 @@ function read(){
   s.holD=DEF.map((_,i)=>$("hd"+i).getAttribute("aria-pressed")==="true");
   s.leave=$("leave").value; s.hol=$("hol").value; s.holw=$("holw").value; s.dues=$("dues").checked;
 }
+let ptoEdit=null, ptoLive=false;   /* ptoLive: this change came from typing in the leave box that ptoEdit remembers */
 function write(){
   const s=state[who];
   $("credit").value=s.credit||""; $("oPre").value=s.oPre||""; $("oPost").value=s.oPost||"";
@@ -937,7 +940,7 @@ function write(){
   if(s.hDay==null){let t=0;if(who==="prev"&&PCAL){t=10;for(const w of [0,7]){let hit=false;for(const i of ORDER){const k=w+i;if(i>=5||HOLIDAYS.has(PCAL.dates[k]))continue;if(!((+(s.hours||[])[k]||0)+(+(s.otD||[])[k]||0)+(+(s.pto||[])[k]||0)+(+(s.sickD||[])[k]||0)+(+(s.lwD||[])[k]||0)+(+(s.bvD||[])[k]||0)+(+(s.mlD||[])[k]||0)+(+(s.mxD||[])[k]||0))){t=k;hit=true;break;}}if(hit)break;}}
     else if(vcal()){const C=vcal(),td=ymd(new Date()),f=DEF.findIndex((_,k)=>C.dates[k]===td);t=f>=0?f:4;}else t=4;s.hDay=t;}
   {const pt=String(s.senDate||"").split(/[\/\-.]/);$("senM").value=pt[0]||"";$("senD").value=pt[1]||"";$("senY").value=pt[2]||"";} $("senYrs").value=s.senYrs??""; $("sickE").value=s.sickE??""; $("vacBal").value=s.vacBal??""; $("sickBal").value=s.sickBal??""; $("shift3").checked=!!s.shift3;
-  $("hDay").value=hdVal(s.hDay); $("hsS").value=s.hsS||"6:00"; $("hsE").value=s.hsE||"2:30"; $("hsL").value=s.hsL??30;
+  $("hDay").value=hdVal(s.hDay); {const sh=(who==="prev"||who==="plan")?state.mel:s;$("hsS").value=sh.hsS||"6:00"; $("hsE").value=sh.hsE||"2:30"; $("hsL").value=sh.hsL??30;}   /* Pending and Plan use your Current shift */
   $("hIn").value=s.hIn||""; $("hOut").value=s.hOut||""; $("hLunch").checked=!!s.hClaim; $("hHol").checked=!!s.hHol;
   $("step2").checked=!!s.step2; $("q160h").value=s.q160h??(s.q160?160:""); $("consW").value=s.consW??"";
   $("espp").value=s.espp||""; $("k401r").value=s.k401r||""; $("k401a").value=s.k401a||"";
@@ -951,6 +954,8 @@ function write(){
   $("legacy").hidden=!((+s.leave||0)||(+s.hol||0)||(+s.holw||0));
   $("dues").checked=s.dues??true;
   $("lwLast").value=state.mel.lwLast||""; $("lwLast2").value=state.mel.lwLast2||""; $("lwPrior").value=state.mel.lwPrior??""; $("mlPrior").value=state.mel.mlPrior??"";
+  /* The grid now shows other hours (another view, a new pay period, cleared hours): what Regular was before a leave box was typed in no longer applies. */
+  {const fm=/^(p|sk|lw|mx|bv|ml)(\d+)$/.exec((document.activeElement&&document.activeElement.id)||"");ptoEdit=fm?{k:+fm[2],reg:Math.max(0,+$("h"+fm[2]).value||0),id:fm[0]}:null;}
 }
 function dayText(k,s){
   const hol=!!(s.holD||[])[k], d=calc(s).days[k], r=+s.rate||0, q=1.5;
@@ -1044,12 +1049,13 @@ function hoursCalc(s){
     const late=Math.max(0,Math.min(I,E)-S), early=Math.max(0,E-Math.max(O,S));
     ptoM=Math.min(late+early,Math.max(0,E-S-shiftL));
   }
-  const w=rWork(workedM), p=rAbs(ptoM), d=dayPay(i,w,p,hol);
+  const w=rWork(workedM), p=rAbs(ptoM), d=dayPay(i,w,p,hol,!!s.shift3);
   return {k,i,hol,workedM,ptoM,w,p,d};
 }
 function renderHours(s){
   buildDayOpts();
   const wkd=(s.hDay??0)%7>=5; $("hHol").disabled=wkd; if(wkd){$("hHol").checked=false;s.hHol=false;}
+  if(!wkd&&who!=="tif"&&hcal()&&HOLIDAYS.has(hcal().dates[s.hDay??0])){$("hHol").checked=true;$("hHol").disabled=true;s.hHol=true;}
   const S0=parseT(s.hsS||"600"), E0=parseT(s.hsE||"230",{after:S0}), I0=parseT(s.hIn,{near:S0}), O0=parseT(s.hOut,{after:I0}), L=Math.max(0,num(s.hsL,30));
   const tr=(id,raw,val)=>{const el=$(id);el.classList.toggle("bad",!!raw&&val===null);el.textContent=raw?(val===null?"Type it like 746 or 1637":fmt12(val)):"";};
   tr("hsSR",s.hsS,S0); tr("hsER",s.hsE,E0); tr("hInR",s.hIn,I0); tr("hOutR",s.hOut,O0);
@@ -1058,7 +1064,10 @@ function renderHours(s){
   $("hAdd").textContent=`Put on ${dayLabel(s.hDay??0)}`;{const sel=$("hDay");$("hPrev").disabled=sel.selectedIndex<=0;$("hNext").disabled=sel.selectedIndex>=sel.options.length-1;}
   if(!h){el.innerHTML=`<p class="hint">Enter your clock-in and clock-out times.</p>`;$("hAdd").disabled=true;return;}
   $("hAdd").disabled=false;
-  const d=h.d, f=x=>(+x).toFixed(1).replace(/\.0$/,"");
+  const inCtx=(()=>{const k=h.k,A=["hours","otD","pto","sickD","lwD","mxD","bvD","mlD","holD"],sv={};A.forEach(a=>{if(s[a])sv[a]=s[a][k];});
+    try{const rg=+h.d.st.toFixed(1);A.forEach(a=>{if(s[a])s[a][k]=a==="holD"?false:0;});s.hours[k]=rg;if(s.otD)s.otD[k]=+(h.w-rg).toFixed(1);if(s.pto)s.pto[k]=h.p;if(s.holD)s.holD[k]=h.hol;return calc(s).days[k];}
+    catch(e){return null;}finally{A.forEach(a=>{if(s[a])s[a][k]=sv[a];});}})();
+  const d=inCtx||h.d, f=x=>(+x).toFixed(1).replace(/\.0$/,"");
   const ot=d.ot, dt=d.dt+d.holW;
   const pay=(d.holH+d.pto+d.st)*r+d.ot*r*1.5+(d.dt+d.holW)*r*2;
   const split=[ot?`${f(ot)} at 1.5×`:"",dt?`${f(dt)} at 2×`:""].filter(Boolean).join(" · ");
@@ -1134,7 +1143,8 @@ function workedMap(){const s=state.mel,M=new Map(),put=(pid,p)=>{const [y,m,d]=p
 // Hours worked from your last anniversary up to (not including) day X. Days the app has no hours for are
 // estimated from your average, so it's exact only once the app has every day since your anniversary.
 const nDate=n=>{const u=new Date(n*864e5);return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate());};
-function yrWorked(X){const s=state.mel,sd=parseDateMDY(s.senDate);if(!sd||!X)return null;
+function yrWorked(X){return withBox(state.mel,"sickE",()=>yrWorked1(X));}
+function yrWorked1(X){const s=state.mel,sd=parseDateMDY(s.senDate);if(!sd||!X)return null;
   const M=workedMap(),a=lastAnn(sd,X),aN=dayN(a),xN=dayN(X),tN=dayN(new Date());
   let cov=0,covN=0;M.forEach((v,n)=>{if(n<tN&&n>=tN-365){cov+=v;covN++;}});
   let allN=0,all=0;M.forEach(v=>{all+=v;allN++;});
@@ -1150,7 +1160,12 @@ function yrWorked(X){const s=state.mel,sd=parseDateMDY(s.senDate);if(!sd||!X)ret
   const x=part(aN,xN); let est=x.miss*avg;
   // The page's "sick earned" caps the guess: worked more than earned × 40 and the page would show more.
   if(x.miss&&known&&dayN(lastAnn(sd,nDate(AN-1)))===aN){const raw=Math.max(0,+s.sickE||0),pa=part(aN,AN),room=Math.max(0,raw*40-pa.sum),over=Math.max(0,pa.miss*avg-room);est=Math.max(0,est-over);}
-  return {hrs:r1(x.sum+est),exact:(()=>{for(let n=aN;n<Math.min(xN,tN);n++)if(!M.has(n))return false;return true;})(),trust:x.miss===0||known,ann:a,next:new Date(a.getFullYear()+1,a.getMonth(),a.getDate()),avgWk:avg*7};}
+  // ...and a floor. Sick earned well past 40 can only come from the state rule (the week that crosses 40 can't add this much),
+  // so at least earned × 40 hours were worked by the day those numbers describe.
+  let floored=false;
+  if(known&&xN>=AN&&dayN(lastAnn(sd,nDate(AN-1)))===aN){const raw=Math.max(0,+s.sickE||0);
+    if(raw>40+120/vacDivisor(yrsBetween(sd,nDate(AN)))){const pa=part(aN,AN),pre=pa.sum+(x.miss?est:0);if(pre<raw*40){est=(x.miss?est:0)+raw*40-pre;floored=true;}}}
+  return {hrs:r1(x.sum+est),exact:!floored&&(()=>{for(let n=aN;n<Math.min(xN,tN);n++)if(!M.has(n))return false;return true;})(),trust:x.miss===0||known,ann:a,next:new Date(a.getFullYear()+1,a.getMonth(),a.getDate()),avgWk:avg*7};}
 // One week's credit: the contract first (sick fills to 40, the rest is vacation), then the state minimum on top.
 // The contract always fills 40 faster than 1 per 40, so the state rule only matters once those 40 are in.
 function wkSplit(sickE,cr,yEnd){let toS=0,toV=0,lawX=0;if(sickE<40){sickE=r1(sickE+cr);toS=cr;}else toV=cr;
@@ -1183,7 +1198,7 @@ function renderVac(s,c){
   const P0=(!viz&&vcal())?vcal().start:null;
   const perSL=[0,0];
   wk.forEach((h,w)=>{const cr=r1(h/div),r=wkSplit(sick,cr,P0?yEndAt(addD(P0,7*w+7)):null);sick=r.sickE;toSick=r1(toSick+r.toS);toVac=r1(toVac+r.toV);perS[w]=r.toS;perV[w]=r.toV;perSL[w]=r.lawX;});
-  const lawOn=sick>=40&&toSick>0;
+  const lawOn=(perSL[0]+perSL[1])>0;
   const ptoUsed=r1((s.pto||[]).reduce((a,v)=>a+(+v||0),0)*vacX(s)), sickUsed=r1((s.sickD||[]).reduce((a,v)=>a+(+v||0),0));
   const bal=st0.vac!==null?r1(st0.vac+toVac-ptoUsed):null;
   const wi=(!viz&&CAL&&(s.periodId||CAL.id)===CAL.id)?weekIdx():1, vx=vacX(s);
@@ -1198,7 +1213,7 @@ function renderVac(s,c){
   const sickFull=st0.sickE>=40;
   const tot=+(wk[0]+wk[1]).toFixed(1), src=vcal()?`<b>${fmtD(vcal().start)} \u2013 ${fmtD(vcal().end)}</b> \u00b7 ${tot} paid hrs`:`${tot} paid hrs`;
   // Plain-language breakdown: which hours are already in the timekeeping numbers, and what gets added.
-  const inc=asOfWk1(s), pg=(who==="mel"&&CAL)?fmtD(addD((()=>{const a=s.anch||pageAnch(),[ay,am,ad]=a.split("-").map(Number);return new Date(ay,am-1,ad);})(),-1)):vcal()&&!viz?fmtD(addD(vcal().start,-1)):"", ws=inc?[1]:[0,1];
+  const inc=boxOff(s,"vacBal")===1&&boxOff(s,"sickBal")===1&&boxOff(s,"sickE")===1, pg=(who==="mel"&&CAL)?fmtD(addD((()=>{const a=bxRec(s,"vacBal").a||pageAnch(),[ay,am,ad]=a.split("-").map(Number);return new Date(ay,am-1,ad);})(),-1)):vcal()&&!viz?fmtD(addD(vcal().start,-1)):"", ws=inc?[1]:[0,1];
   const used=(a,w,x)=>r1(wkSum(a,w)*(x||1));
   const wkLine=(per,lbl)=>viz?"hrs":`Week 1: +${per[0]}${inc?` <i>(already in your ${pg} numbers)</i>`:""}<br>Week 2: +${per[1]}${inc?" <i>(new)</i>":""}`;
   const endLine=(base,per,arr,x)=>{const W=viz?[0,1]:ws,e=r1(W.reduce((t,w)=>t+per[w],0)),u=r1(W.reduce((t,w)=>t+used(arr,w,x),0));return `${base} + ${e}${u?` − ${u}`:""}`;};
@@ -1241,16 +1256,16 @@ function stampHolidays(){if(!CAL)return;DEF.forEach((_,k)=>{if(HOLIDAYS.has(CAL.
 function isHolDay(k){return $("hd"+k).getAttribute("aria-pressed")==="true"||!!(hcal()&&HOLIDAYS.has(hcal().dates[k]));}
 // While you're typing in a Vacation or Sick box, remember that day's Regular hours from before, so lowering the
 // vacation gives them back (never more than you had).
-let ptoEdit=null;
-document.addEventListener("focusin",e=>{const m=/^(p|sk|lw|mx|bv|ml)(\d+)$/.exec((e.target&&e.target.id)||"");ptoEdit=m?{k:+m[2],reg:Math.max(0,+$("h"+m[2]).value||0)}:null;});
+document.addEventListener("focusin",e=>{const m=/^(p|sk|lw|mx|bv|ml)(\d+)$/.exec((e.target&&e.target.id)||"");ptoEdit=m?{k:+m[2],reg:Math.max(0,+$("h"+m[2]).value||0),id:e.target.id}:null;});
+document.addEventListener("input",e=>{ptoLive=!!(ptoEdit&&e.target&&e.target.id===ptoEdit.id);},true);
 function normalizeDays(){
-  const moved=[];
+  const moved=[], live=ptoLive; ptoLive=false;
   for(let k=0;k<14;k++){
     const i=k%7, hi=$("h"+k), oi=$("o"+k);
     const off=i>=5||isHolDay(k);
     let reg=Math.max(0,+hi.value||0), ot=Math.max(0,+oi.value||0), pto=Math.max(0,ptoIn(k));
-    const cap=off?0:Math.max(0,8-pto);
-    if(!off&&ptoEdit&&ptoEdit.k===k&&reg<Math.min(ptoEdit.reg,cap)){reg=Math.min(ptoEdit.reg,cap);hi.value=reg;}  // vacation lowered: Regular comes back
+    const cap=off?0:Math.max(0,+(8-pto).toFixed(2));
+    if(!off&&live&&ptoEdit&&ptoEdit.k===k&&reg<Math.min(ptoEdit.reg,cap)){reg=Math.min(ptoEdit.reg,cap);hi.value=reg;}  // vacation lowered: Regular comes back
     if(reg>cap){
       const x=+(reg-cap).toFixed(2), ae=document.activeElement, typing=!off&&ae===hi, ptoTyping=!off&&(ae===$("p"+k)||ae===$("sk"+k)||ae===$("lw"+k)||ae===$("bv"+k)||ae===$("ml"+k)||ae===$("mx"+k));
       if(typing){reg=cap;hi.value=reg;moved.push([k,x,off,true]);}          // typing in Regular: stop at the cap
@@ -1271,7 +1286,7 @@ function flashGrid(moved){
 }
 function render(){renderQEnd();
   const moved=normalizeDays(); if(document.activeElement&&/^(h|o|p|sk|lw)\d+$/.test(document.activeElement.id||""))flashGrid(moved);
-  read();renderQRoll();renderSick();renderAsOfHint();renderSeg();if(!$("histTab").hidden)renderHist();if(!$("calTab").hidden)renderMonth();
+  read();renderQRoll();renderSick();renderAsOfHint();renderConsNote(state[who]);renderSeg();if(!$("histTab").hidden)renderHist();if(!$("calTab").hidden)renderMonth();
   const s=state[who];
   // Pay calendar (Current only): first time, stamp this period's union holidays
   if(who==="mel"&&CAL){
@@ -1322,7 +1337,7 @@ function render(){renderQEnd();
     (c.sickCut?row("Sick not paid",`${c.sickCut} hrs · you only have ${r1(c.sickAvail)}`,money(0)):"")+
     ((m=>m?row("Military leave",`${m} hrs · not on this check. Paid later through the military focal${who==="tif"?"":" (up to 80 hrs a year)"}`,money(0)):"")(sum(s.mlD||[])))+
     row("Double time 2×",`${c.dt.toFixed(1)} hrs × $${(c.r*2).toFixed(2)}${c.wkndDbl.some(Boolean)?" · 4th+ weekend in a row: all 2×":""}`,money(c.dtPay))+
-    (c.holW?row("Holiday worked 2×",`${c.holW} hrs × $${(c.r*2).toFixed(2)}`,money(c.holPay)):"")+
+    (c.holW?row("Holiday worked 2×",`${+c.holW.toFixed(2)} hrs × $${(c.r*2).toFixed(2)}`,money(c.holPay)):"")+
     `<tr class="tot"><td>Gross pay</td><td class="n">${money(c.gross)}</td></tr>`;
   $("ded").innerHTML=
     row("Federal income tax",`${FSN[s.fs]||FSN.mfj} · ${money(c.fedBase)} base + ${money(+s.extra||0)} W-4 extra${c.credit?` · after ${money(c.credit)}/yr dependents credit`:""}`,money(c.fed))+
@@ -1409,7 +1424,10 @@ document.querySelectorAll(".hd").forEach(b=>b.addEventListener("click",()=>{
   const m=normalizeDays();render();if(on)flashGrid(m);
 }));
 document.querySelectorAll(".dn").forEach(b=>b.addEventListener("click",()=>{const k=+b.id.slice(2);selDay=selDay===k?null:k;render();}));
-$("copy").onclick=()=>confirmTap($("copy"),()=>{const hs=state[who].holStash||{};for(let i=0;i<7;i++){delete hs[i+7];$("h"+(i+7)).value=$("h"+i).value;$("o"+(i+7)).value=$("o"+i).value;$("p"+(i+7)).value=$("p"+i).value;$("sk"+(i+7)).value=$("sk"+i).value;$("lw"+(i+7)).value=$("lw"+i).value;$("bv"+(i+7)).value=$("bv"+i).value;$("ml"+(i+7)).value=$("ml"+i).value;$("mx"+(i+7)).value=$("mx"+i).value;$("hd"+(i+7)).setAttribute("aria-pressed",(who==="mel"&&CAL&&!stale())?String(HOLIDAYS.has(CAL.dates[i+7])):$("hd"+i).getAttribute("aria-pressed"));} render();});
+$("copy").onclick=()=>confirmTap($("copy"),()=>{const hs=state[who].holStash||{},HC=hcal();for(let i=0;i<7;i++){delete hs[i+7];
+  /* a union holiday in week 2 stays a day off: week 1's hours are not copied onto it (they used to land there as holiday work at 2×) */
+  if(HC&&i<5&&HOLIDAYS.has(HC.dates[i+7])){["h","o","p","sk","lw","bv","ml","mx"].forEach(x=>{$(x+(i+7)).value="";});$("hd"+(i+7)).setAttribute("aria-pressed","true");continue;}
+  $("h"+(i+7)).value=$("h"+i).value;$("o"+(i+7)).value=$("o"+i).value;$("p"+(i+7)).value=$("p"+i).value;$("sk"+(i+7)).value=$("sk"+i).value;$("lw"+(i+7)).value=$("lw"+i).value;$("bv"+(i+7)).value=$("bv"+i).value;$("ml"+(i+7)).value=$("ml"+i).value;$("mx"+(i+7)).value=$("mx"+i).value;$("hd"+(i+7)).setAttribute("aria-pressed",HC?"false":$("hd"+i).getAttribute("aria-pressed"));} render();});
 
 // Visualize presets: starters + the user's own, all editable. Stored with the Visualize profile.
 const STARTERS=[["40 hrs, no OT","40"],["10-hr weekdays","10"],["12-hr weekdays","12"],["10-hr + Saturday","10s"],["10-hr + Sat + Sun","10ss"]];
@@ -1475,7 +1493,7 @@ async function connect(){
     const ref=d.doc("data/users/"+id+"/calc");
     const snap=await ref.get();
     const j=snap.exists?snap.data().json:null;
-    if(typeof j==="string"){apply(JSON.parse(j));dbLast=j;} else dbLast=payload();
+    if(typeof j==="string"){apply(JSON.parse(j));dbLast=j;try{fixSnapCons();fixBoxes();yearTurn();}catch(e){}} else dbLast=payload();
     dbRef=ref; syncToggle(); write(); render(); if(autoRoll())defaultView();
   }catch(e){}
 }
@@ -1501,7 +1519,7 @@ $("clearH").onclick=()=>confirmTap($("clearH"),()=>{
   clearDays();
 });
 function clearDays(){
-  state[who].holStash={};
+  ptoEdit=null; state[who].holStash={};
   for(let k=0;k<14;k++){$("h"+k).value=0;$("o"+k).value="";$("p"+k).value="";$("sk"+k).value="";$("lw"+k).value="";$("bv"+k).value="";$("ml"+k).value="";$("mx"+k).value="";$("hd"+k).setAttribute("aria-pressed","false");}
   if(who==="mel"&&CAL){state.mel.periodId=CAL.id;stampHolidays();}
   selDay=null; render();
@@ -1523,14 +1541,33 @@ const pageAnch=()=>ymd(addD(pageAsOf(),1));   // the Friday after the page's dat
 // Where the copied numbers start, in weeks from this pay period's first day: -1 = last week of the previous period, 0, or 1.
 function anchOff(s){if(s!==state.mel||!CAL)return 0;const a=s.anch||pageAnch(),pid=s.periodId||CAL.id,[y,m,d]=pid.split("-").map(Number),[ay,am,ad]=a.split("-").map(Number);return Math.round((dayN(new Date(ay,am-1,ad))-dayN(new Date(y,m-1,d)))/7);}
 function asOfWk1(s){return anchOff(s)===1;}
-["q160h","vacBal","sickBal","sickE","consW"].forEach(id=>$(id).addEventListener("input",()=>{if(who!=="mel"||!CAL||(state.mel.periodId||CAL.id)!==CAL.id)return;state.mel.anch=pageAnch();state.mel.cpd=state.mel.cpl=ymd(new Date());render();}));
+// Each copied box remembers the week it was typed in (s.bx[id] = {a: its anchor, c: the day it was copied}), so typing
+// in one box never changes what the other four mean. No s.bx: all five share s.anch / s.cpd (older saves, and right after a rollover).
+const BX=["q160h","consW","vacBal","sickBal","sickE"];
+function bxRec(s,f){const b=s===state.mel&&s.bx&&s.bx[f];return b?b:{a:s.anch,c:s.cpd};}
+function withBox(s,f,fn){const b=s===state.mel&&s.bx&&s.bx[f];if(!b)return fn();
+  const A=s.anch,C=s.cpd;s.anch=b.a;if(b.c)s.cpd=b.c;else delete s.cpd;
+  try{return fn();}finally{if(A===undefined)delete s.anch;else s.anch=A;if(C===undefined)delete s.cpd;else s.cpd=C;}}
+const boxOff=(s,f)=>withBox(s,f,()=>anchOff(s));
+BX.forEach(id=>$(id).addEventListener("input",()=>{const m=state.mel;if(who!=="mel"||!CAL||(m.periodId||CAL.id)!==CAL.id)return;
+  if(!m.bx){m.bx={};BX.forEach(f=>{m.bx[f]={a:m.anch||pageAnch()};if(m.cpd)m.bx[f].c=m.cpd;});}
+  const t=ymd(new Date());m.bx[id]={a:pageAnch(),c:t};m.anch=pageAnch();m.cpd=m.cpl=t;render();}));
 function wkOT(s,w){let t=0;for(const i of ORDER){const k=w*7+i,d=dayPay(i,+s.hours[k]||0,ptoAt(s,k),(s.holD||[])[k],false,+(s.otD||[])[k]||0);t+=d.ot+d.dt+d.holW;}return r1(t);}
 function wkWorked(s,w){let t=0;for(let k=w*7;k<w*7+7;k++)t+=paidHrs(s,k);return t;}
 function wkSum(a,w){let t=0;for(let k=w*7;k<w*7+7;k++)t+=+(a||[])[k]||0;return t;}
+// True when the copied Quarter OT is from a quarter that ended before this pay period started (the page lags by up to a week).
+function qStale(s,off){if(s!==state.mel||!CAL||off>0)return false;const [y,m,d]=(s.periodId||CAL.id).split("-").map(Number),sN=dayN(new Date(y,m-1,d)),aN=sN-1+7*off;
+  return QENDS.some(q=>{const [a,b,c]=q.split("-").map(Number),x=dayN(new Date(a,b-1,c));return x>=aN&&x<sN;});}
 function starts(s){
+  if(s!==state.mel||!s.bx)return starts1(s);
+  const memo={},run=f=>{const b=bxRec(s,f),k=(b.a||"")+"|"+(b.c||"");return memo[k]||(memo[k]=withBox(s,f,()=>starts1(s)));};
+  const q=run("q160h"),e=run("sickE"),v=run("vacBal"),k=run("sickBal"),o={q:q.q,sickE:e.sickE,vac:v.vac,sick:k.sick};
+  if(v.addV!==undefined)o.addV=v.addV; if(k.addS!==undefined)o.addS=k.addS; return o;}
+function starts1(s){
   const blank=v=>v===""||v==null;
   const raw={q:Math.max(0,num(s.q160h,0)),sickE:Math.max(0,num(s.sickE,0)),vac:blank(s.vacBal)?null:num(s.vacBal,0),sick:blank(s.sickBal)?null:num(s.sickBal,0)};
   const off=anchOff(s);
+  if(raw.q&&qStale(s,off))raw.q=0;   /* the page still shows last quarter's total, and this pay period is in the new quarter: it starts at 0 */
   if(off===-1){ // page doesn't have the previous period's 2nd week yet: add it from History
     const pid=s.periodId||CAL.id,[y,m,d]=pid.split("-").map(Number),ps=addD(new Date(y,m-1,d),-14),h=(s.hist||[]).find(x=>x.pid===ymd(ps));
     if(!h||!h.p)return raw;
@@ -1614,6 +1651,14 @@ $("plPrev").onclick=()=>{const sel=$("planSel");if(sel.selectedIndex>0)openPlan(
 $("plNext").onclick=()=>{const sel=$("planSel");if(sel.selectedIndex<sel.options.length-1)openPlan(sel.options[sel.selectedIndex+1].value);};
 // Sick row stays tucked away until someone needs it (or already has sick hours entered).
 
+// Plain words under the Consecutive Weekends box: which weekend in a row each worked weekend of this period is.
+function renderConsNote(s){const el=$("consNote");if(!el)return;const VC=who==="tif"?null:vcal();
+  const md=x=>x.toLocaleDateString("en-US",{month:"short",day:"numeric"}),ord=n=>n+(n%10===1&&n%100!==11?"st":n%10===2&&n%100!==12?"nd":n%10===3&&n%100!==13?"rd":"th");
+  let cons=consStart(s);const parts=[];
+  [0,7].forEach((w,j)=>{const worked=[5,6].some(i=>((+s.hours[w+i]||0)+(+(s.otD||[])[w+i]||0))>0);if(!worked){cons=0;return;}
+    cons++;const nm=VC?(()=>{const a=addD(VC.start,w+1),b=addD(VC.start,w+2);return a.getMonth()===b.getMonth()?`${md(a)}–${b.getDate()}`:`${md(a)} – ${md(b)}`;})():`The week ${j+1} weekend`;
+    parts.push(cons>=4?`<b>${nm} is your ${ord(cons)} weekend in a row: every hour pays 2×.</b>`:`${nm} is your ${ord(cons)} weekend in a row.`);});
+  el.hidden=!parts.length;el.innerHTML=parts.join(" ");}
 function renderAsOfHint(){
   if(who==="plan"){$("asOfV").hidden=true;$("asOfQ").hidden=false;$("asOfQ").textContent="For this plan: quarter OT and weekends going into this pay period. Blank counts as 0.";return;}
   const on=who==="mel"&&!!CAL&&(state.mel.periodId||CAL.id)===CAL.id;
@@ -1623,7 +1668,8 @@ function renderAsOfHint(){
   // First Fri–Mon of a pay period: the page is missing last period's final week. Say so if History can't fill it in.
   const ws=addD(d,1), gapEnd=addD(CAL.start,-1), gap=dayN(ws)<dayN(CAL.start), ph=(state.mel.hist||[]).find(x=>x.pid===ymd(addD(CAL.start,-14)));
   const warn=gap&&!(ph&&ph.p)?` <span class="warnline">It doesn't have ${fmtD(ws)} – ${fmtD(gapEnd)} yet: add those hours under Pending check, or copy your numbers on Saturday.</span>`:"";
-  $("asOfQ").innerHTML=`From your timekeeping page, ${dt}.${warn}`;
+  const qOld=num(state.mel.q160h,0)>0&&qStale(state.mel,boxOff(state.mel,"q160h"))?` <b>A new quarter started ${fmtD(CAL.start)}, so Quarter OT counts from 0.</b> The page still shows last quarter.`:"";
+  $("asOfQ").innerHTML=`From your timekeeping page, ${dt}.${warn}${qOld}`;
   $("asOfV").innerHTML=`From your timekeeping page, ${dt}.${warn}`;
 }
 function renderSick(){
@@ -1651,8 +1697,10 @@ function snapPeriod(){
   const s=state.mel; if(!CAL||!s.periodId||s.periodId===CAL.id)return;
   const [y,m,d]=s.periodId.split("-").map(Number), st=starts(s);
   // Keep the period's own hours and settings so it can be edited and recalculated later.
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
-  pr.lv={a:s.anch||null,v:s.vacBal??"",s:s.sickBal??""};   // page balances in effect during this period (for the unpaid-leave check)
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  {const av=bxRec(s,"vacBal").a||null,as=bxRec(s,"sickBal").a||null;pr.lv={a:av,v:s.vacBal??"",s:s.sickBal??""};if(as!==av)pr.lv.as=as;}   // page balances in effect during this period (for the unpaid-leave check)
+  {const c0=consStart(s);pr.consW=(String(s.consW??"").trim()===""&&!c0)?"":String(c0);pr.cwf=1;}   /* weekends in a row going into this period, not the raw box (which can be dated a week later or earlier) */
+  {const w1={};if(boxOff(s,"q160h")===1)w1.q=1;if(boxOff(s,"consW")===1)w1.c=Math.max(0,Math.floor(num(s.consW,0)));if(w1.q||w1.c!=null)pr.w1=w1;else delete pr.w1;}   /* numbers copied in week 2 already counted week 1 */
   pr.q160h=String(st.q); pr.sickE=String(st.sickE); pr.vacBal=st.vac===null?"":String(st.vac); pr.sickBal=st.sick===null?"":String(st.sick);
   const e=histFigures(pr,new Date(y,m-1,d)); e.pid=s.periodId; e.p=pr; e.st=st; e.sig=hrsSig(pr);
   const H=(s.hist||(s.hist=[])).filter(x=>x.pid!==e.pid); H.unshift(e); s.hist=H.slice(0,26);
@@ -1662,7 +1710,7 @@ function histFigures(pr,os){
   const oc=calFor(os), c=calc(pr,oc), t=a=>r1((a||[]).reduce((x,v)=>x+(+v||0),0)), f2=v=>Math.round(v*100)/100;
   const e={pay:ymd(oc.pay),reg:r1(c.st),ot:r1(c.ot),dt:r1(c.dt),vac:t(pr.pto),sick:t(pr.sickD),hol:r1(c.holH),
     stPay:f2(c.stPay),otPay:f2(c.otPay),dtPay:f2(c.dtPay),holPay:f2(c.holPay||0),gross:f2(c.gross),fed:f2(c.fed),fica:f2(c.fica),
-    other:f2(c.gross-c.fed-c.fica-c.net),net:f2(c.net),rate:c.r,qEnd:r1(c.qEnd)};
+    other:f2(c.gross-c.fed-c.fica-c.net),net:f2(c.net),rate:c.r,qEnd:r1(c.qEnd),holW:r1(c.holW||0)};
   const sd=parseDateMDY(pr.senDate); let sickE=Math.max(0,num(pr.sickE,0)),toS=0,toV=0,lawS=0;
   if(sd){const div=vacDivisor(yrsBetween(sd,addD(os,13)));let aOff=null;
     for(const Y of [os.getFullYear(),os.getFullYear()+1]){const o=dayN(new Date(Y,sd.getMonth(),sd.getDate()))-dayN(os);if(o>=0&&o<=13&&aOff===null)aOff=o;}
@@ -1681,8 +1729,11 @@ function addEnds(){const s=state.mel,h=(s.hist||[])[0];if(!h||h.p)return;if(h.qE
 // from the end numbers it already has, so nothing else moves.
 function legacyInit(i,vals,noSave){
   const s=state.mel,h=s.hist[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
+  /* Last period entered by hand: work the weekend count back from today's (both weekends worked = two fewer going in). */
+  if(i===0&&CAL&&s.periodId===CAL.id&&h.pid===ymd(addD(CAL.start,-14))){const wkd=w=>[5,6].some(j=>((+pr.hours[w*7+j]||0)+(+(pr.otD||[])[w*7+j]||0))>0);if(wkd(0)&&wkd(1))pr.consW=String(Math.max(0,consStart(s)-2));}
+  pr.cwf=1;
   // Sick earned this year at the start: the value that lands on today's number after this period's weeks.
   const endE=Math.max(0,(i===0&&CAL&&h.pid===ymd(addD(CAL.start,-14)))?starts(s).sickE:num(s.sickE,0)), sd=parseDateMDY(s.senDate);
   pr.sickE=String(endE);
@@ -1711,7 +1762,7 @@ function addRollStub(s){
 }
 // Add a past pay period by hand (for periods that ended before History existed, or got cleared).
 // Same layout as the Paycheck tab: days across (Fri → Thu), rows for Regular, OT, Vacation, Sick, Holiday.
-function hoursGrid(os,P){P=P||{};const g=(a,k)=>+((P[a]||[])[k])||0;let out="";
+function hoursGrid(os,P){if(!P){const C=calFor(os);P={holD:DEF.map((_,k)=>k%7<5&&HOLIDAYS.has(C.dates[k]))};}const g=(a,k)=>+((P[a]||[])[k])||0;let out="";
   const lw=(P.lwD||[]).some(v=>+v>0)||!!state.mel.showLw||lwDays().length>0;   // anyone who uses LWOP gets the row
   [0,7].forEach((o,w)=>{let t=`<p class="hwk">Week ${w+1}</p><div class="days hdays"><span class="rl hdr"></span>`;
     ORDER.forEach((i,j)=>{const dd=addD(os,o+j),k=o+i;t+=`<span class="dh${i>4?" we":""}"><span class="dn${i>4?" we":""}">${DAYS[i]}<small>${dd.getDate()}</small></span><button type="button" class="hd" data-hk="${k}" aria-pressed="${!!(P.holD||[])[k]}" aria-label="${DAYS[i]} holiday" title="Holiday">H</button></span>`;});
@@ -1723,7 +1774,9 @@ function wireGrid(f){f.querySelectorAll("button[data-hk]").forEach(b=>b.addEvent
 function gridVals(f){const vals={hours:Array(14).fill(0),otD:Array(14).fill(0),pto:Array(14).fill(0),sickD:Array(14).fill(0),holD:Array(14).fill(false)};
   ["lwD","bvD","mlD","mxD"].forEach(a=>{if(f.querySelector(`input[data-a="${a}"]`))vals[a]=Array(14).fill(0);});
   f.querySelectorAll("input[data-a]").forEach(inp=>{if(!inp.disabled)vals[inp.dataset.a][+inp.dataset.k]=Math.max(0,+inp.value||0);});
-  f.querySelectorAll("button[data-hk]").forEach(b=>{vals.holD[+b.dataset.hk]=b.getAttribute("aria-pressed")==="true";});return vals;}
+  f.querySelectorAll("button[data-hk]").forEach(b=>{vals.holD[+b.dataset.hk]=b.getAttribute("aria-pressed")==="true";});
+  for(let k=0;k<14;k++){if(k%7>4)continue;const off=["pto","sickD","lwD","mxD","bvD","mlD"].reduce((t,a)=>t+(+(vals[a]||[])[k]||0),0);if(vals.hours[k]+off>8)vals.hours[k]=Math.max(0,+(8-off).toFixed(2));}   /* time off typed over a full day replaces Regular */
+  return vals;}
 function renderHistAdd(){
   const box=$("histAddBox"),btn=$("histAdd"),s=state.mel; btn.hidden=!CAL; if(!CAL){box.hidden=true;return;}
   if(box.hidden)return;
@@ -1750,27 +1803,39 @@ function saveHistEdit(i,vals,quiet){
     legacyInit(i,v,true);const nh=state.mel.hist[i];Object.keys(P).forEach(k=>delete P[k]);Object.assign(P,nh.p,ui);nh.p=P;nh.fill=true;if(!quiet){write();save();render();}return {dQ:0,dV:0,dS:0};}}
   const s=state.mel,H=s.hist,h=H[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
   // Before/after from the same math, so a rule change in the app never shows up as an edit.
-  const o=histFigures(h.p,os); Object.assign(h.p,vals); const n=histFigures(h.p,os);
+  const cEnd=(q,d0)=>calc(q,calFor(d0)).consEnd, cO=cEnd(h.p,os);
+  const o=histFigures(h.p,os), w1=h.p.w1, q1=w1&&w1.q?wkOT(h.p,0):0; Object.assign(h.p,vals);
+  if(w1){if(w1.q)h.p.q160h=String(Math.max(0,r1(num(h.p.q160h,0)-(wkOT(h.p,0)-q1))));   /* the page had week 1 in it: a week-1 fix changes where the period started, not where it ended */
+    if(w1.c!=null)h.p.consW=String([5,6].some(j=>((+h.p.hours[j]||0)+(+(h.p.otD||[])[j]||0))>0)?Math.max(0,w1.c-1):0);}
+  const n=histFigures(h.p,os);
+  // Weekends in a row: if this edit changes how the period ends, later periods that started from the old count follow it.
+  let cOld=cO,cNew=cEnd(h.p,os),cN0=dayN(os),cChain=cOld!==cNew; const cInt=v=>Math.max(0,Math.floor(num(v,0)));
   const dQ=r1(n.qEnd-o.qEnd), dV=(n.vacEnd!=null&&o.vacEnd!=null)?r1(n.vacEnd-o.vacEnd):0, dS=(n.sickEnd!=null&&o.sickEnd!=null)?r1(n.sickEnd-o.sickEnd):0, dE=r1(n.sickEEnd-o.sickEEnd);
   const keep={pid:h.pid,p:h.p,st:h.st,sig:hrsSig(h.p)}; H[i]=Object.assign(keep,n);
   const endN=dayN(addD(os,13)), qBreak=toN=>QENDS.some(q=>{const [a,b,c]=q.split("-").map(Number),x=dayN(new Date(a,b-1,c));return x>=endN&&x<toN;});
   for(let j=i-1;j>=0;j--){const L=H[j],[ly,lm,ld]=L.pid.split("-").map(Number),lN=dayN(new Date(ly,lm-1,ld));const qOk=!qBreak(lN);
+    if(cChain){if(L.p&&lN===cN0+14&&cInt(L.p.consW)===cOld){const d0=new Date(ly,lm-1,ld),a=cEnd(L.p,d0);L.p.consW=String(cNew);cOld=a;cNew=cEnd(L.p,d0);cN0=lN;if(cOld===cNew)cChain=false;}else cChain=false;}
     if(L.p){if(qOk)L.p.q160h=String(r1(num(L.p.q160h,0)+dQ));if(L.p.vacBal!=="")L.p.vacBal=String(r1(num(L.p.vacBal,0)+dV));if(L.p.sickBal!=="")L.p.sickBal=String(r1(num(L.p.sickBal,0)+dS));L.p.sickE=String(r1(num(L.p.sickE,0)+dE));
-      H[j]=Object.assign({pid:L.pid,p:L.p,st:L.st},histFigures(L.p,new Date(ly,lm-1,ld)));}
+      H[j]=Object.assign({pid:L.pid,p:L.p,st:L.st},L.fill?{fill:true}:{},L.sig?{sig:L.sig}:{},histFigures(L.p,new Date(ly,lm-1,ld)));}
     else{if(qOk&&L.qEnd!=null)L.qEnd=r1(L.qEnd+dQ);if(L.vacEnd!=null)L.vacEnd=r1(L.vacEnd+dV);if(L.sickEnd!=null)L.sickEnd=r1(L.sickEnd+dS);}}
   // Today's numbers move only if they came from the app's own roll-forward. Numbers you copied from the
   // timekeeping page this period are the real ones, so they stay.
-  const live=!s.cpd;
-  if(live){
-    if(CAL&&!qBreak(dayN(CAL.start))&&dQ)s.q160h=String(r1(num(s.q160h,0)+dQ));
-    if(dV&&s.vacBal!==""&&s.vacBal!=null)s.vacBal=String(Math.max(0,r1(num(s.vacBal,0)+dV)));
-    if(dS&&s.sickBal!==""&&s.sickBal!=null)s.sickBal=String(Math.max(0,r1(num(s.sickBal,0)+dS)));
-    if(dE)s.sickE=String(Math.max(0,r1(num(s.sickE,0)+dE)));
-    if(s.qRoll&&dQ&&s.qRoll.val!=null)s.qRoll.val=num(s.q160h,0);   // keep the "updated by itself" note in step
-  }
-  if(!quiet){write(); save(); render();} return live?{dQ,dV,dS}:{dQ:0,dV:0,dS:0,held:!!(dQ||dV||dS)};
+  // Each box on its own: one you copied since the period started stays; one the app rolled forward follows the edit.
+  const lv=f=>!bxRec(s,f).c, lQ=lv("q160h"), lV=lv("vacBal"), lS=lv("sickBal"), lE=lv("sickE");
+  if(lQ){if(CAL&&!qBreak(dayN(CAL.start))&&dQ)s.q160h=String(r1(num(s.q160h,0)+dQ));
+    if(s.qRoll&&dQ&&s.qRoll.val!=null)s.qRoll.val=num(s.q160h,0);}   // keep the "updated by itself" note in step
+  if(lV&&dV&&s.vacBal!==""&&s.vacBal!=null)s.vacBal=String(Math.max(0,r1(num(s.vacBal,0)+dV)));
+  if(lS&&dS&&s.sickBal!==""&&s.sickBal!=null)s.sickBal=String(Math.max(0,r1(num(s.sickBal,0)+dS)));
+  if(lE&&dE)s.sickE=String(Math.max(0,r1(num(s.sickE,0)+dE)));
+  if(cChain&&CAL&&s.periodId===CAL.id&&dayN(CAL.start)===cN0+14&&lv("consW")&&cInt(s.consW)===cOld)s.consW=String(cNew);
+  const held=(!lQ&&dQ)||(!lV&&dV)||(!lS&&dS);
+  if(!quiet){write(); save(); render();} return held?{dQ:lQ?dQ:0,dV:lV?dV:0,dS:lS?dS:0,held:true}:{dQ,dV,dS};
 }
+/* Hours worked on a holiday in a saved period (older entries kept only the pay, so work back from it) */
+const hwH=h=>h.holW!=null?h.holW:(h.holPay&&h.rate?r1(h.holPay/(h.rate*2)):0);
 function renderHist(){
+  {const pi=CAL&&pendingInfo(),m=state.mel;if(pi&&who!=="prev"&&m.periodId===CAL.id){const h=(m.hist||[]).find(x=>x.pid===pi.pid);
+    if(h&&h.p){PAY_KEYS.forEach(k=>{h.p[k]=m[k];});try{Object.assign(h,histFigures(h.p,pi.st));}catch(e){}}}}   /* the unpaid check always uses your current setup */
   const L=state.mel.hist||[], el=$("histList"); el.textContent="";
   if(!L.length){el.innerHTML=`<p class="hint">Nothing yet. Each pay period lands here when the next one starts.</p>`;return;}
   const box=document.createElement("div"); box.className="hist";
@@ -1786,15 +1851,15 @@ function renderHist(){
         (h.qEnd!=null?row("Quarter OT at end",h.qEnd+" hrs"):"")+(h.vacEnd!=null?row("Vacation at end",h.vacEnd+" hrs"):"")+(h.sickEnd!=null?row("Sick at end",h.sickEnd+" hrs"):"")+
         `<div class="hbtns"><button type="button" class="mini hedit">Edit hours</button><button type="button" class="hdel">Delete</button></div><div class="hform" hidden></div></div>`;
     }else{
-    dt.innerHTML=`<summary><span>${md(os)} – ${md(addD(os,13))}<small>Paid ${md(new Date(py,pm-1,pd))}</small></span><b>${money(h.net)}</b></summary><div class="hdet">`+`<p class="hh"><span>${h.reg} Reg · ${r1(h.ot+h.dt)} OT · ${h.vac} Vac · ${h.sick} Sick${[["lwD","LWOP"],["mxD","Misc LWOP"],["bvD","Bereavement"],["mlD","Military"]].map(([a,l])=>(x=>x?` · ${x} ${l}`:"")(r1(((h.p||{})[a]||[]).reduce((t,v)=>t+(+v||0),0)))).join("")}</span></p>`+
-      row("Straight time",money(h.stPay))+row(`OT 1.5× (${h.ot} hrs)`,money(h.otPay))+row(`Double time (${h.dt} hrs)`,money(h.dtPay))+
+    dt.innerHTML=`<summary><span>${md(os)} – ${md(addD(os,13))}<small>Paid ${md(new Date(py,pm-1,pd))}</small></span><b>${money(h.net)}</b></summary><div class="hdet">`+`<p class="hh"><span>${h.reg} Reg · ${r1(h.ot+h.dt+hwH(h))} OT · ${h.vac} Vac · ${h.sick} Sick${[["lwD","LWOP"],["mxD","Misc LWOP"],["bvD","Bereavement"],["mlD","Military"]].map(([a,l])=>(x=>x?` · ${x} ${l}`:"")(r1(((h.p||{})[a]||[]).reduce((t,v)=>t+(+v||0),0)))).join("")}</span></p>`+
+      row("Straight time",money(h.stPay))+row(`OT 1.5× (${h.ot} hrs)`,money(h.otPay))+row(`Double time (${h.dt} hrs)`,money(h.dtPay))+(h.holPay?row(`Holiday worked 2× (${hwH(h)} hrs)`,money(h.holPay)):"")+
       row("Gross",money(h.gross),"t")+row("Federal income tax","−"+money(h.fed))+row("Social Security + Medicare","−"+money(h.fica))+row("Everything else","−"+money(h.other))+
       row("Take-home",money(h.net),"t")+
       (h.vacEarned!=null?row("Vacation earned","+"+h.vacEarned+" hrs")+row("Sick leave earned","+"+h.sickEarned+" hrs"):(()=>{const sd=parseDateMDY((h.p||state.mel).senDate);if(!sd)return row("PTO earned","add seniority date");const T=r1((h.reg+h.ot+h.dt)/vacDivisor(yrsBetween(sd,addD(os,13))));return row("PTO earned (vacation + sick)","+"+T+" hrs");})())+(h.qEnd!==undefined?row("Quarter OT at end",h.qEnd+" hrs"):"")+(h.vacEnd!==undefined?row("Vacation at end",h.vacEnd+" hrs"):"")+(h.sickEnd!==undefined?row("Sick at end",h.sickEnd+" hrs"):"")+
       (h._msg?`<p class="hmsg">${h._msg}</p>`:"")+
       `<div class="hbtns"><button type="button" class="mini hedit">Edit hours</button><button type="button" class="hdel">Delete</button></div><div class="hform" hidden></div></div>`;}
     delete h._open; delete h._msg;
-    const del=dt.querySelector(".hdel"); del.addEventListener("click",()=>confirmTap(del,()=>{state.mel.hist.splice(i,1);save();renderHist();}));
+    const del=dt.querySelector(".hdel"); del.addEventListener("click",()=>confirmTap(del,()=>{if(who==="prev"&&h.pid===PPID){who="mel";PPID=null;selDay=null;write();}state.mel.hist.splice(i,1);save();render();}));
     const ed=dt.querySelector(".hedit");
     if(ed)ed.addEventListener("click",()=>{const f=dt.querySelector(".hform");if(!f.hidden){f.hidden=true;return;}
       const P=h.p||{hours:[],otD:[],pto:[],sickD:[]},v=(a,k)=>{const x=+(P[a]||[])[k]||0;return x?x:"";};
@@ -1843,7 +1908,7 @@ function rollQuarter(){
   const [y,m,d]=s.periodId.split("-").map(Number), os=new Date(y,m-1,d), osN=dayN(os);
   const qN=QENDS.map(q=>{const [a,b,c]=q.split("-").map(Number);return dayN(new Date(a,b-1,c));});
   let qOff=null; qN.forEach(n=>{const o=n-osN;if(o>=0&&o<=13)qOff=o;});
-  {const cc=calc(s,calFor(new Date(y,m-1,d)));s.consW=String(cc.consEnd);$("consW").value=s.consW;}
+  {const cc=calc(s,calFor(new Date(y,m-1,d)));s.consW=String(dayN(CAL.start)-osN>14?0:cc.consEnd);$("consW").value=s.consW;}   /* skipped pay periods: those weekends are unknown, so the count starts over */
   let q=starts(s).q, add=0, reset=false;
   for(const w of [0,7]) for(const i of ORDER){
     const k=w+i, off=w+ORDER.indexOf(i);
@@ -1865,9 +1930,9 @@ function renderQRoll(){
 }
 /* A new pay period started: save the old one to History (it becomes the Pending check), carry quarter OT and leave
    forward, and start the new period with clean hours. Happens by itself (there used to be a Start new period / Keep hours banner). */
-function autoRoll(){const m=state.mel;if(!CAL||m.periodId===undefined||m.periodId===CAL.id)return false;
+function autoRoll(){const m=state.mel;if(!CAL||m.periodId===undefined||m.periodId>=CAL.id)return false;
   const w0=who;if(who!=="mel"){read();who="mel";PPID=null;PLID=null;write();}
-  read();snapPeriod();rollLeave();rollQuarter();addEnds();m.anch=CAL.id;delete m.cpd;XROWS.forEach(r=>{m[r[1]]=false;});clearDays();
+  read();snapPeriod();rollLeave();rollQuarter();addEnds();m.anch=CAL.id;delete m.cpd;delete m.bx;XROWS.forEach(r=>{m[r[1]]=false;});clearDays();
   m.hDay=null;hdPick=null;write();render();   /* Hours Calculator starts on today in the new period */
   if(m.plans)Object.keys(m.plans).forEach(pid=>{if(pid<=CAL.id)delete m.plans[pid];});   /* a plan whose period has come is done */
   if(w0==="tif"){read();who="tif";write();render();}
@@ -1914,24 +1979,31 @@ function leaveLedger(p,pidIn){
   const P0=dN(pid);
   // Which page numbers apply. Current: the ones typed in. A saved period: the ones typed in if that page is from
   // inside the period; otherwise the ones that were in effect when the period was saved (kept in p.lv).
-  let src=isViz?p:m, A=P0;
-  if(!isViz){const q=m.anch||m.periodId, AL=q?dN(q):P0;
-    if(isCur)A=AL;
-    else if(AL>P0&&AL<P0+14)A=AL;
-    else if(p.lv){src={vacBal:p.lv.v,sickBal:p.lv.s};A=p.lv.a?dN(p.lv.a):P0;}
-    else return null;}
-  let lv=blank(src.vacBal)?null:num(src.vacBal,0), ls=blank(src.sickBal)?null:num(src.sickBal,0);
+  // Vacation and sick each go by the date their own box was copied (AV, AS).
+  let vSrc=isViz?p.vacBal:m.vacBal, sSrc=isViz?p.sickBal:m.sickBal, AV=P0, AS=P0;
+  if(!isViz){const al=f=>{const q=bxRec(m,f).a||m.periodId;return q?dN(q):P0;},LV=al("vacBal"),LS=al("sickBal");
+    if(isCur){AV=LV;AS=LS;}
+    else{const inV=LV>P0&&LV<P0+14,inS=LS>P0&&LS<P0+14;
+      if(!inV&&!inS&&!p.lv)return null;
+      if(inV)AV=LV;else if(p.lv){vSrc=p.lv.v;AV=p.lv.a?dN(p.lv.a):P0;}else vSrc="";
+      if(inS)AS=LS;else if(p.lv){sSrc=p.lv.s;const a=p.lv.as!==undefined?p.lv.as:p.lv.a;AS=a?dN(a):P0;}else sSrc="";}}
+  let lv=blank(vSrc)?null:num(vSrc,0), ls=blank(sSrc)?null:num(sSrc,0);
   if(lv===null&&ls===null)return null;
-  if(A>=P0+14)return null; // the page is newer than this whole period: nothing left to check
+  if(AV>=P0+14)lv=null; if(AS>=P0+14)ls=null; // the page is newer than this whole period: nothing left to check
+  if(lv===null&&ls===null)return null;
   // Vacation/sick used between the page date and this period.
-  if(!isViz&&A<P0){const M=new Map(),put=(id,q)=>{if(!id||!q)return;const o=dN(id),vx=vacX(q);for(let k=0;k<14;k++)M.set(o+kOff(k),[(+(q.pto||[])[k]||0)*vx,+(q.sickD||[])[k]||0]);};
+  if(!isViz&&(AV<P0||AS<P0)){const M=new Map(),put=(id,q)=>{if(!id||!q)return;const o=dN(id),vx=vacX(q);for(let k=0;k<14;k++)M.set(o+kOff(k),[(+(q.pto||[])[k]||0)*vx,+(q.sickD||[])[k]||0]);};
     (m.hist||[]).forEach(h=>put(h.pid,h.p));if(m.periodId&&dN(m.periodId)<P0)put(m.periodId,m);
-    for(let n=A;n<P0;n++){const u=M.get(n);if(u){if(lv!==null)lv=r1(lv-u[0]);if(ls!==null)ls=r1(ls-u[1]);}}}
+    for(let n=Math.min(AV,AS);n<P0;n++){const u=M.get(n);if(u){if(lv!==null&&n>=AV)lv=r1(lv-u[0]);if(ls!==null&&n>=AS)ls=r1(ls-u[1]);}}}
+  // Credit can be used once it's awarded (8.3(a)): week 1's credit posts when that week ends, so week 2 can use it.
+  const cr1=(()=>{try{const sd=parseDateMDY(p.senDate),yv=String(p.senYrs??"").trim(),yrs=isViz?(yv===""||isNaN(+yv)?null:Math.max(0,Math.floor(+yv))):(sd?yrsBetween(sd,addD(nDate(P0),13)):null);if(yrs===null)return {v:0,s:0};
+    const cr=r1(wkWorked(p,0)/vacDivisor(yrs)),e=isCur?starts(m).sickE:Math.max(0,num(p.sickE,0));return e<40?{v:0,s:cr}:{v:cr,s:0};}catch(e){return {v:0,s:0};}})();
   const vx=vacX(p),out={availV:lv,availS:ls,overV:{},overS:{},cutV:0,cutS:0,days:[]};
-  for(let pos=0;pos<14;pos++){const w=pos<7?0:1,i=ORDER[pos%7],k=w*7+i;if(P0+pos<A)continue; // already in the page balance
+  for(let pos=0;pos<14;pos++){const w=pos<7?0:1,i=ORDER[pos%7],k=w*7+i;if(pos===7){if(lv!==null&&AV<=P0)lv=r1(lv+cr1.v);if(ls!==null&&AS<=P0)ls=r1(ls+cr1.s);}   /* a balance dated week 2 already has week 1's credit in it */
+    const inV=P0+pos>=AV,inS=P0+pos>=AS;if(!inV&&!inS)continue; // already in the page balance
     const v=(+(p.pto||[])[k]||0)*vx,sk=+(p.sickD||[])[k]||0;
-    if(lv!==null&&v>0){const x=r1(Math.max(0,v-Math.max(0,lv))/vx);if(x>0){out.overV[k]=x;out.cutV=r1(out.cutV+x);out.days.push([k,"vacation",x]);}lv=r1(lv-v);}
-    if(ls!==null&&sk>0){const x=r1(Math.max(0,sk-Math.max(0,ls)));if(x>0){out.overS[k]=x;out.cutS=r1(out.cutS+x);out.days.push([k,"sick",x]);}ls=r1(ls-sk);}}
+    if(lv!==null&&inV&&v>0){const x=r1(Math.max(0,v-Math.max(0,lv))/vx);if(x>0){out.overV[k]=x;out.cutV=r1(out.cutV+x);out.days.push([k,"vacation",x]);}lv=r1(lv-v);}
+    if(ls!==null&&inS&&sk>0){const x=r1(Math.max(0,sk-Math.max(0,ls)));if(x>0){out.overS[k]=x;out.cutS=r1(out.cutS+x);out.days.push([k,"sick",x]);}ls=r1(ls-sk);}}
   out.leftV=lv;out.leftS=ls;return out;}
 function leaveCheck(s){
   if(!(who==="mel"||who==="prev"||who==="tif")||!CAL)return null;
@@ -1954,7 +2026,8 @@ function lwDays(){   // [{n: day number, h: hours}] from History, the hours on s
   return out.sort((a,b)=>a.n-b.n);}
 const lwTot=(days,n)=>r1(days.filter(x=>x.nd||(x.n<=n&&x.n>n-365)).reduce((t,x)=>t+x.h,0));
 // One absence = LWOP days in a row (a weekend in between doesn't split it).
-function lwAbsences(days){const g=[];days.filter(d=>!d.nd).forEach(d=>{const L=g[g.length-1];if(L&&d.n-L.end<=3)L.end=d.n;else g.push({start:d.n,end:d.n});});return g;}
+function lwAbsences(days){const g=[],offDay=n=>{const d=nDate(n),w=d.getDay();return w===0||w===6||HOLIDAYS.has(ymd(d));},joined=(a,b)=>{for(let n=a+1;n<b;n++)if(!offDay(n))return false;return true;};   /* back-to-back, or only a weekend or holiday between */
+  days.filter(d=>!d.nd).forEach(d=>{const L=g[g.length-1];if(L&&d.n>=L.end&&joined(L.end,d.n))L.end=d.n;else g.push({start:d.n,end:d.n});});return g;}
 function lwCheck(s){   // [k, message or null, day number] for LWOP days on the current or pending screen; said once per absence
   if(!(who==="mel"||who==="prev")||!CAL)return [];
   const pid=who==="prev"?PPID:who==="plan"?PLID:(state.mel.periodId||CAL.id);if(!pid)return [];   // the period these hours belong to (not always today's)
@@ -1986,7 +2059,7 @@ function mlYear(yr){const m=state.mel,M=new Map(),dN=q=>{const [y,mo,d]=q.split(
   const put=(id,q)=>{if(!id||!q||!q.mlD)return;const o=dN(id);for(let k=0;k<14;k++){const d=addD(o,kOff(k));M.set(ymd(d),+q.mlD[k]||0);}};
   (m.hist||[]).slice().reverse().forEach(h=>put(h.pid,h.p)); put(m.periodId||(CAL&&CAL.id),m);
   let t=0,byDay=[];[...M].sort().forEach(([d,h])=>{if(h>0&&+d.slice(0,4)===yr){t+=h;byDay.push([d,t]);}});
-  const pre=yr===new Date().getFullYear()?Math.max(0,num(m.mlPrior,0)):0;
+  const pre=yr===(m.mlPriorYr||2026)?Math.max(0,num(m.mlPrior,0)):(m.mlPriorOld&&m.mlPriorOld.yr===yr?Math.max(0,num(m.mlPriorOld.v,0)):0);
   return {tot:r1(t+pre),pre,byDay:byDay.map(([d,c])=>[d,r1(c+pre)])};}
 // Contract 6.6(c): bereavement up to 3 days (8 hrs each) per death. Military: 6.6(b) only points to company policy;
 // the 80 paid hrs a year and "paid after you contact the military focal" come from a user report.
@@ -2038,10 +2111,10 @@ document.addEventListener("input",e=>{const el=e.target;if(!el||(el.id!=="lwLast
 const hStep=d=>{const sel=$("hDay"),n=sel.selectedIndex+d;if(n<0||n>=sel.options.length)return;sel.selectedIndex=n;sel.dispatchEvent(new Event("change"));};
 $("hPrev").onclick=()=>hStep(-1); $("hNext").onclick=()=>hStep(1);
 $("hDay").addEventListener("change",()=>{const hv=hdParse($("hDay").value),k=hv.k;
-  if(hv.w&&hv.w!==who){read();const HC=["hIn","hOut","hClaim","hsS","hsE","hsL"],keep={};HC.forEach(x=>keep[x]=state[who][x]);
+  if(hv.w&&hv.w!==who){read();const HC=["hIn","hOut","hClaim"],keep={};HC.forEach(x=>keep[x]=state[who][x]);
     if(hv.w==="prev")openPending();else openCurrent();Object.assign(state[who],keep);state[who].hDay=k;hdPick={w:who,k};state[who].hHol=hcal()?HOLIDAYS.has(hcal().dates[k]):false;write();$("hMsg").textContent="";render();return;}
   $("hHol").checked=hcal()?HOLIDAYS.has(hcal().dates[k]):$("hd"+k).getAttribute("aria-pressed")==="true";$("hMsg").textContent="";render();});
-$("hAdd").onclick=()=>{const s=state[who],h=hoursCalc(s);if(!h)return;{const rg=+h.d.st.toFixed(1);$("h"+h.k).value=rg;$("o"+h.k).value=+(h.w-rg).toFixed(1)||"";}$("p"+h.k).value=h.p||"";$("hd"+h.k).setAttribute("aria-pressed",h.hol);selDay=h.k;render();$("hMsg").textContent=`Put on ${dayLabel(h.k)}: ${h.w} hrs worked${h.p?`, ${h.p} PTO`:""}${h.hol?", holiday":""}. Switch to Paycheck to see your check.`;};
+$("hAdd").onclick=()=>{const s=state[who],h=hoursCalc(s);if(!h)return;{const rg=+h.d.st.toFixed(1);$("h"+h.k).value=rg;$("o"+h.k).value=+(h.w-rg).toFixed(1)||"";}{let need=h.p;["sk","lw","mx","bv","ml"].forEach(x=>{const e=$(x+h.k);if(!e)return;const v=Math.min(Math.max(0,+e.value||0),need);e.value=v||"";need=+(need-v).toFixed(1);});$("p"+h.k).value=need||"";}$("hd"+h.k).setAttribute("aria-pressed",h.hol);selDay=h.k;render();$("hMsg").textContent=`Put on ${dayLabel(h.k)}: ${h.w} hrs worked${h.p?`, ${h.p} PTO`:""}${h.hol?", holiday":""}. Switch to Paycheck to see your check.`;};
 // One-time repair for anyone who opened the app Nov 20 or later on v41 or older: the new period's holidays
 // (Thanksgiving) were stamped onto the period that had just ended. Signature: a day marked holiday that isn't one
 // on its own calendar but is one, same weekday slot, in the period right after it.
@@ -2086,12 +2159,13 @@ setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
 // What's new: bump NOTES_VERSION and edit NOTES with each update
-const NOTES_VERSION=52;
+const NOTES_VERSION=53;
 const NOTES=[
-  'New: Plan. Tap Plan at the top of the Paycheck tab to plan any future check through 2027',
-  'A new pay period now starts by itself. The app opens on your Pending check until it’s paid',
-  'Hours Calculator: the Day list includes your Pending check’s days',
-  'Vacation or sick balance looks short? The app warns you instead of cutting the check. Change it on the PTO tab',
+  'Fixed: typing in one box (like Consecutive Weekends or your vacation balance) could change the others and show double time by mistake. It should be right now',
+  'Under Consecutive Weekends, the app now tells you which weekend in a row each one is',
+  'New quarter: Quarter OT starts at 0, even while your timekeeping page still shows last quarter',
+  'Copy week 1 no longer puts hours on a holiday',
+  'Fewer false “balance looks short” warnings: hours you earn in week 1 now count for week 2',
   'Cost-of-living raise: add 10¢ to your hourly rate, starting with the Dec 24 check'
 ];
 function showNotes(){if(!ack){$("ackBox").hidden=false;try{$("ackOk").focus();}catch(e){}return;}if(seen<NOTES_VERSION){$("wnList").innerHTML=NOTES.map(n=>`<li>${n}</li>`).join("");$("whatsnew").hidden=false;try{$("wnOk").focus();}catch(e){}}}
@@ -2121,6 +2195,28 @@ if(state.mel.periodId===undefined&&CAL)DEF.forEach((_,k)=>{if(k%7<5&&HOLIDAYS.ha
 if(!state.mel.xlFix47){state.mel.xlFix47=true;
   [state.mel,state.tif].concat((state.mel.hist||[]).map(h=>h.p)).forEach(q=>{if(q)XROWS.forEach(([x,sh,a])=>{if(q[sh]&&!(q[a]||[]).some(v=>+v>0))q[sh]=false;});});}
 fixHolBleed();
+// New year: last year's "military hours before this app" stays with last year, and the box starts empty.
+function yearTurn(){const m=state.mel,Y=new Date().getFullYear(),py=m.mlPriorYr||2026;if(py<Y){if(String(m.mlPrior??"").trim()!=="")m.mlPriorOld={yr:py,v:m.mlPrior};m.mlPrior="";m.mlPriorYr=Y;}}
+fixSnapCons();fixBoxes();yearTurn();
+$("mlPrior").addEventListener("input",()=>{state.mel.mlPriorYr=new Date().getFullYear();});
+// The Pending check's weekend count: older saves kept the raw box, which could be dated a week off. Line it up once.
+function fixSnapCons(){const m=state.mel;if(!CAL||!m.hist)return;const dN=q=>{const [y,mo,d]=q.split("-").map(Number);return dayN(new Date(y,mo-1,d));},wk=(q,w)=>[5,6].some(i=>((+q.hours[w*7+i]||0)+(+(q.otD||[])[w*7+i]||0))>0);
+  try{const prevId=ymd(addD(CAL.start,-14));m.hist.forEach(h=>{const q=h.p;if(!q||q.cwf)return;q.cwf=1;if(h.pid!==prevId||h.fill||!q.lv||!q.lv.a)return;
+    const off=Math.round((dN(q.lv.a)-dN(h.pid))/7),raw=Math.max(0,Math.floor(num(q.consW,0)));let c=raw;
+    if(off===1)c=wk(q,0)?Math.max(0,raw-1):0;
+    else if(off===-1){const [y,mo,d]=h.pid.split("-").map(Number),b=m.hist.find(x=>x.pid===ymd(addD(new Date(y,mo-1,d),-14)));if(b&&b.p)c=wk(b.p,1)?raw+1:0;}
+    if(c!==raw){q.consW=String(c);const [y,mo,d]=h.pid.split("-").map(Number);Object.assign(h,histFigures(q,new Date(y,mo-1,d)),{pid:h.pid,p:q,st:h.st,sig:hrsSig(q)});}});}catch(e){}}
+// Saves from before each box kept its own date: typing in one box re-dated all five. A box that still holds exactly the
+// number the app rolled into this period was never typed in, so it goes back to "as of the start of this pay period".
+function fixBoxes(){const m=state.mel;if(!CAL||m.periodId!==CAL.id||m.bx||!m.anch||(m.anch===CAL.id&&!m.cpd))return;
+  try{const prevId=ymd(addD(CAL.start,-14)),h=(m.hist||[]).find(x=>x.pid===prevId),qr=m.qRoll,lr=m.lRoll,rolled={};
+    const same=(a,b)=>String(a??"").trim()!==""&&b!=null&&num(a,0)===b;
+    if(qr&&qr.to===CAL.id&&String(m.q160h)===String(qr.val))rolled.q160h=1;
+    if(h&&h.p&&!h.fill){
+      if(lr&&lr.to===CAL.id&&lr.from===prevId){if(h.vacEnd!=null&&same(m.vacBal,Math.max(0,h.vacEnd)))rolled.vacBal=1;if(h.sickEnd!=null&&same(m.sickBal,Math.max(0,h.sickEnd)))rolled.sickBal=1;if(h.sickEEnd!=null&&same(m.sickE,h.sickEEnd))rolled.sickE=1;}
+      if(qr&&qr.to===CAL.id&&Math.max(0,Math.floor(num(m.consW,0)))===calc(h.p,calFor(addD(CAL.start,-14))).consEnd)rolled.consW=1;}
+    if(!Object.keys(rolled).length)return;
+    m.bx={};BX.forEach(f=>{m.bx[f]=rolled[f]?{a:CAL.id}:Object.assign({a:m.anch},m.cpd?{c:m.cpd}:{});});}catch(e){}}
 {const m=state.mel;if(!m.cpl){if(m.cpd)m.cpl=m.cpd;else if(m.anch&&m.anch!==m.periodId)m.cpl=m.anch;}}   // last time real numbers were copied in (best guess for older saves)
 if(state.mel.plans&&CAL)Object.keys(state.mel.plans).forEach(pid=>{if(pid<=CAL.id)delete state.mel.plans[pid];});   // a plan's period has come: it's done
 syncToggle();renderMine();

@@ -1155,31 +1155,64 @@ function workedMap(){const s=state.mel,M=new Map(),put=(pid,p)=>{const [y,m,d]=p
   if(s.periodId)put(s.periodId,s);
   return M;}
 const nDate=n=>{const u=new Date(n*864e5);return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate());};
-function yrWorked(X){return withBox(state.mel,"sickE",()=>yrWorked1(X));}
-function yrWorked1(X){const s=state.mel,sd=parseDateMDY(s.senDate);if(!sd||!X)return null;
-  const M=workedMap(),a=lastAnn(sd,X),aN=dayN(a),xN=dayN(X),tN=dayN(new Date());
-  let cov=0,covN=0;M.forEach((v,n)=>{if(n<tN&&n>=tN-365){cov+=v;covN++;}});
-  let allN=0,all=0;M.forEach(v=>{all+=v;allN++;});
-  const avg=covN?cov/covN:(allN?all/allN:0), known=String(s.sickE??"").trim()!=="";
-  const pS=(()=>{if(!s.periodId)return tN;const [y,m,d]=s.periodId.split("-").map(Number);return dayN(new Date(y,m-1,d));})();
-  const off=anchOff(s); let AN=!known?tN:(s.anch&&off>=-1&&off<=1)?(()=>{const [y,m,d]=s.anch.split("-").map(Number);return dayN(new Date(y,m-1,d));})():pS;
-  if(known&&s.cpd&&off===0){const [y,m,d]=s.cpd.split("-").map(Number);if(dayN(new Date(y,m-1,d))<pS-1+6)AN=Math.min(AN,pS-14);}
+function paceAvg(){const s=state.mel,tN=dayN(new Date()),pN=q=>{const [y,m,d]=q.split("-").map(Number);return dayN(new Date(y,m-1,d));},base=(s.shift3?32.5:40)/7,K=56;let sum=0,n=0;
+  (s.hist||[]).forEach(h=>{if(!h.p||!h.pid)return;const o=pN(h.pid);if(o+14>tN||o<tN-379)return;let t=0;for(let k=0;k<14;k++)t+=dayReal(h.p,k);if(h.fill&&!t)return;sum+=t;n+=14;});
+  return (sum+base*K)/(n+K);}
+function yrWorked(X,A,cal){return cal?yrWorked1(X,A,cal):withBox(state.mel,"sickE",()=>yrWorked1(X,A));}
+function yrWorked1(X,A,cal){const s=state.mel,sd=parseDateMDY(s.senDate);if(!sd||!X)return null;
+  const M=workedMap(),a=A||lastAnn(sd,X),aN=dayN(a),xN=dayN(X),tN=dayN(new Date());
+  const avg=paceAvg();
+  let known,AN,rawE,LN;
+  if(cal){known=cal.raw!=null&&String(cal.raw).trim()!=="";rawE=known?Math.max(0,+cal.raw||0):0;AN=LN=cal.AN;}
+  else{known=String(s.sickE??"").trim()!=="";rawE=Math.max(0,+s.sickE||0);
+    const pS=(()=>{if(!s.periodId)return tN;const [y,m,d]=s.periodId.split("-").map(Number);return dayN(new Date(y,m-1,d));})();
+    const off=anchOff(s); AN=!known?tN:(s.anch&&off>=-1&&off<=1)?(()=>{const [y,m,d]=s.anch.split("-").map(Number);return dayN(new Date(y,m-1,d));})():pS;
+    if(known&&s.cpd&&off===0){const [y,m,d]=s.cpd.split("-").map(Number);if(dayN(new Date(y,m-1,d))<pS-1+6)AN=Math.min(AN,pS-14);}
+    LN=!known?AN:off===1?pS:off===-1?pS-14:AN;}
   const part=(from,to)=>{let sum=0,miss=0;for(let n=from;n<to;n++){if(M.has(n))sum+=M.get(n);else if(n<AN)miss++;}return {sum,miss};};
-  const x=part(aN,xN); let est=x.miss*avg;
-  if(x.miss&&known&&dayN(lastAnn(sd,nDate(AN-1)))===aN){const raw=Math.max(0,+s.sickE||0),pa=part(aN,AN),room=Math.max(0,raw*40-pa.sum),over=Math.max(0,pa.miss*avg-room);est=Math.max(0,est-over);}
+  const pN=q=>{const [y,m,d]=q.split("-").map(Number);return dayN(new Date(y,m-1,d));}, sameYr=n=>dayN(lastAnn(sd,nDate(n-1)))===aN, cals=[];
+  if(known&&sameYr(AN))cals.push({e:rawE,n:LN});
+  const cf=s.calFrom?pN(s.calFrom):-Infinity;
+  if(!cal&&s.seS&&s.periodId&&s.seS.pid===s.periodId&&s.calFrom!==s.periodId){const o=pN(s.periodId);if(o>aN&&sameYr(o))cals.push({e:Math.max(0,+s.seS.v||0),n:o});}
+  (s.hist||[]).forEach(h=>{if(!h.p||!h.pid||h.fill||String(h.p.sickE??"").trim()==="")return;const o=pN(h.pid);if(o<=(known?LN:AN)&&o>aN&&sameYr(o)&&(o>=cf||(cal&&cal.AN<cf)))cals.push({e:Math.max(0,+h.p.sickE||0),n:o});});
+  const x=part(aN,xN); let W=x.sum+x.miss*avg, hi=Infinity, lo=-Infinity;
+  cals.forEach(c=>{const Nc=vacDivisor(yrsBetween(sd,nDate(c.n-1))),top=c.e<40?Math.min(c.e*40,(c.e+0.1)*Nc):c.e*40,af=xN>c.n?part(c.n,xN):{sum:0,miss:0},more=af.sum+af.miss*avg;
+    hi=Math.min(hi,top+more);
+    if(c.e>40+120/Nc&&xN>=c.n)lo=Math.max(lo,c.e*40+more);});
   let floored=false;
-  if(known&&xN>=AN&&dayN(lastAnn(sd,nDate(AN-1)))===aN){const raw=Math.max(0,+s.sickE||0);
-    if(raw>40+120/vacDivisor(yrsBetween(sd,nDate(AN)))){const pa=part(aN,AN),pre=pa.sum+(x.miss?est:0);if(pre<raw*40){est=(x.miss?est:0)+raw*40-pre;floored=true;}}}
+  if(x.miss&&W>hi)W=hi;
+  if(W<lo){W=lo;floored=true;}
+  const est=W-x.sum;
   return {hrs:r1(x.sum+est),exact:!floored&&(()=>{for(let n=aN;n<Math.min(xN,tN);n++)if(!M.has(n))return false;return true;})(),trust:x.miss===0||known,ann:a,next:new Date(a.getFullYear()+1,a.getMonth(),a.getDate()),avgWk:avg*7};}
 function wkSplit(sickE,cr,yEnd){let toS=0,toV=0,lawX=0;if(sickE<40){sickE=r1(sickE+cr);toS=cr;}else toV=cr;
   if(yEnd!=null&&sickE>=40){const L=lawSick(yEnd);if(L>sickE){lawX=r1(L-sickE);toS=r1(toS+lawX);sickE=L;}}return {sickE,toS,toV,lawX};}
 const lawPostN=periodEnd=>dayN(periodEnd)+6;
 const yEndAt=d=>{const y=yrWorked(d);return y&&y.trust?y.hrs:null;};
+const yEndIn=(A,X,cal)=>{const y=yrWorked(X,A,cal);return y&&y.trust?y.hrs:null;};
+function annOff(sd,os){for(const Y of [os.getFullYear(),os.getFullYear()+1]){const o=dayN(new Date(Y,sd.getMonth(),sd.getDate()))-dayN(os);if(o>=0&&o<=13)return o;}return null;}
+const BY_AWARD=true;
+const annWeek=aOff=>BY_AWARD?(aOff<=6?0:1):(aOff===0?0:aOff<=7?1:2);
+const wkDiv=(sd,ws)=>vacDivisor(yrsBetween(sd,BY_AWARD?addD(ws,6):ws));
+function perLedger(p,os,sickE0,o){o=o||{};
+  const sd=o.div!=null?null:parseDateMDY(p.senDate), out={wk:[],toS:0,toV:0,lawS:0,sickE:sickE0,reset:false,resetAfter:false};
+  if(!sd&&o.div==null)return null;
+  const aOff=sd&&os?annOff(sd,os):null, nw=aOff===null?null:annWeek(aOff), aNew=aOff===null?null:addD(os,aOff);
+  let sickE=sickE0;
+  for(let w=o.from||0;w<2;w++){const ws=os?addD(os,7*w):null, rs=nw===w;
+    if(rs){sickE=0;out.reset=true;}
+    const div=o.div!=null?o.div:wkDiv(sd,ws), cr=r1(wkWorked(p,w)/div);
+    const yA=!sd?null:nw===null?lastAnn(sd,ws):w>=nw?aNew:lastAnn(sd,addD(aNew,-1));
+    const r=wkSplit(sickE,cr,(sd&&!o.noLaw)?yEndIn(yA,addD(ws,7),o.cal):null); sickE=r.sickE;
+    out.wk[w]={div,cr,toS:r.toS,toV:r.toV,lawX:r.lawX,reset:rs,sickE};
+    out.toS=r1(out.toS+r.toS); out.toV=r1(out.toV+r.toV); out.lawS=r1(out.lawS+r.lawX);}
+  if(nw===2){sickE=0;out.reset=true;out.resetAfter=true;}
+  out.sickE=sickE; return out;}
+const snapCal=(pr,os)=>({raw:pr.sickE,AN:dayN(os)});
 function renderPtoMode(){const cut=!!state.mel.ptoCut;$("pmWarn").setAttribute("aria-pressed",String(!cut));$("pmCut").setAttribute("aria-pressed",String(cut));
   $("pmHint").textContent=cut?"Hours past your balance are left off the check.":"The check counts all your vacation and sick as paid. You get a warning if your balance looks short.";}
 function renderVac(s,c){
   renderPtoMode(); const eT=$("earnTop"), eP=$("earnPanel"); eP.hidden=true;
-  if(who==="plan"){if(!PLCAL||!parseDateMDY(s.senDate))return;let f=null;try{const pr=JSON.parse(JSON.stringify(s));pr.sickE=String(starts(state.mel).sickE);f=histFigures(pr,PLCAL.start);}catch(e){}
+  if(who==="plan"){if(!PLCAL||!parseDateMDY(s.senDate))return;let f=null;try{const pr=JSON.parse(JSON.stringify(s));pr.sickE=String(starts(state.mel).sickE);f=histFigures(pr,PLCAL.start,true);}catch(e){}
     if(f&&f.vacEarned!=null){const md=x=>x.toLocaleDateString("en-US",{month:"short",day:"numeric"}),a=PLCAL.start,e2=PLCAL.end,os=a.getMonth()===e2.getMonth()?`${md(a)} – ${e2.getDate()}`:`${md(a)} – ${md(e2)}`;eT.innerHTML=`<div class="hbig"><div class="otw ve"><span>Vacation earned</span><b>${f.vacEarned}</b><small>${os}</small></div><div class="pto"><span>Sick leave earned</span><b>${f.sickEarned}</b><small>${os}</small></div></div>`;eP.hidden=false;}
     return;}
   const el=$("vRes"), sd=parseDateMDY(s.senDate), raw=(s.senDate||"").trim();
@@ -1199,7 +1232,9 @@ function renderVac(s,c){
   const perV=[0,0],perS=[0,0];
   const P0=(!viz&&vcal())?vcal().start:null;
   const perSL=[0,0];
-  wk.forEach((h,w)=>{const cr=r1(h/div),r=wkSplit(sick,cr,P0?yEndAt(addD(P0,7*w+7)):null);sick=r.sickE;toSick=r1(toSick+r.toS);toVac=r1(toVac+r.toV);perS[w]=r.toS;perV[w]=r.toV;perSL[w]=r.lawX;});
+  const LG=P0?perLedger(s,P0,st0.sickE):null; let sickLbl;
+  if(LG){[0,1].forEach(w=>{perS[w]=LG.wk[w].toS;perV[w]=LG.wk[w].toV;perSL[w]=LG.wk[w].lawX;});toSick=LG.toS;toVac=LG.toV;sick=LG.sickE;sickLbl=LG.resetAfter?LG.wk[1].sickE:LG.sickE;}
+  else{wk.forEach((h,w)=>{const cr=r1(h/div),r=wkSplit(sick,cr,null);sick=r.sickE;toSick=r1(toSick+r.toS);toVac=r1(toVac+r.toV);perS[w]=r.toS;perV[w]=r.toV;perSL[w]=r.lawX;});sickLbl=sick;}
   const lawOn=(perSL[0]+perSL[1])>0;
   const ptoUsed=r1((s.pto||[]).reduce((a,v)=>a+(+v||0),0)*vacX(s)), sickUsed=r1((s.sickD||[]).reduce((a,v)=>a+(+v||0),0));
   const bal=st0.vac!==null?r1(st0.vac+toVac-ptoUsed):null;
@@ -1227,15 +1262,14 @@ function renderVac(s,c){
   if(who==="mel"&&VC&&!viz&&(s.periodId||CAL.id)===CAL.id&&(st0.vac!==null||st0.sick!==null)){
     const tN=dayN(new Date()),posted=endDate=>dayN(endDate)+2<=tN,done=w=>posted(addD(VC.start,7*w+6)),usedTo=a=>{let t=0;for(let k=0;k<14;k++){const [y,m,d]=VC.dates[k].split("-").map(Number);if(dayN(new Date(y,m-1,d))<=tN)t+=+(a||[])[k]||0;}return t;};
     let unV=0,unS=0;{const ph=(s.hist||[]).find(x=>x.pid===ymd(addD(VC.start,-14))),sd=parseDateMDY(s.senDate);
-      if(ph&&ph.p&&sd){const div=vacDivisor(yrsBetween(sd,addD(VC.start,-1)));let se=Math.max(0,num(ph.p.sickE,0)),law=0,w2S=0,w2V=0;
-        [0,1].forEach(w=>{const cr=r1(wkWorked(ph.p,w)/div),r=wkSplit(se,cr,yEndAt(addD(VC.start,-7+7*w)));se=r.sickE;law=r1(law+r.lawX);if(w===1){w2S=r1(r.toS-r.lawX);w2V=r.toV;}});
+      if(ph&&ph.p&&sd){const pS=addD(VC.start,-14),G=perLedger(ph.p,pS,Math.max(0,num(ph.p.sickE,0)),{cal:snapCal(ph.p,pS)}),law=G.lawS,w2S=r1(G.wk[1].toS-G.wk[1].lawX),w2V=G.wk[1].toV;
         if(!posted(addD(VC.start,-1))){unS=w2S;unV=w2V;}
         if(lawPostN(addD(VC.start,-1))>tN)unS=r1(unS+law);}}
     const vNow=st0.vac===null?null:Math.max(0,r1(st0.vac-unV+[0,1].reduce((t,w)=>t+(done(w)?perV[w]:0),0)-usedTo(s.pto)*vx));
     const sNow=st0.sick===null?null:Math.max(0,r1(st0.sick-unS+[0,1].reduce((t,w)=>t+(done(w)?perS[w]-perSL[w]:0),0)-usedTo(s.sickD)));
     nowBox=`<div class="hbig hnow"><div><span>Vacation current balance</span><b>${vNow===null?"–":vNow}</b><small>today, ${mdy(new Date())}</small></div><div><span>Sick current balance</span><b>${sNow===null?"–":sNow}</b><small>today, ${mdy(new Date())}</small></div></div>`;}
   const earnHtml=(v,vs,k,ks)=>`<div class="otw ve"><span>Vacation earned</span><b>${v}</b><small>${vs}</small></div><div class="pto"><span>Sick leave earned</span><b>${k}</b><small>${ks}</small></div>`;
-  const earnNow=earnHtml(addV,sub,addS,lawOn?"1 per 40 hrs worked":sick>=40?"40 done this year":`${r1(sick)} of 40 this year`);
+  const earnNow=earnHtml(addV,sub,addS,(lawOn&&!(LG&&LG.reset))?"1 per 40 hrs worked":sickLbl>=40?"40 done this year":`${r1(sickLbl)} of 40 this year`);
   if(who==="prev"){const h=(state.mel.hist||[]).find(x=>x.pid===PPID);if(h&&h.vacEarned!=null&&h.sickEarned!=null){const os=VC?rng(VC.start,VC.end):"";eT.innerHTML=`<div class="hbig">${earnHtml(h.vacEarned,os,h.sickEarned,os)}</div>`;eP.hidden=false;}}
   else{eT.innerHTML=`<div class="hbig">${earnNow}</div>`;eP.hidden=false;}
   el.innerHTML=`<p class="vsrc">${src}</p>${nowBox}<div class="hbig">${earnNow}`+
@@ -1274,7 +1308,7 @@ function flashGrid(moved){
   $("gridMsg").textContent=off?`${k%7>=5?DAYS[k%7]:"Holiday"} hours are all OT, so ${x} hrs moved to OT.`:typing==="pto"?`Regular drops to ${cap} hrs, since time off fills the rest of the 8.`:typing?`Regular stops at ${cap} hrs that day. Put the rest in OT.`:`Regular stops at ${cap} hrs that day, so ${x} hrs moved to OT.`;
   clearTimeout(gridMsgT); gridMsgT=setTimeout(()=>{$("gridMsg").textContent="";},5000);
 }
-function render(){renderQEnd();
+function render(){noteStartE();renderQEnd();
   const moved=normalizeDays(); if(document.activeElement&&/^(h|o|p|sk|lw)\d+$/.test(document.activeElement.id||""))flashGrid(moved);
   read();renderQRoll();renderSick();renderAsOfHint();renderConsNote(state[who]);renderSeg();if(!$("histTab").hidden)renderHist();if(!$("calTab").hidden)renderMonth();
   const s=state[who];
@@ -1513,12 +1547,17 @@ function wkWorked(s,w){let t=0;for(let k=w*7;k<w*7+7;k++)t+=paidHrs(s,k);return 
 function wkSum(a,w){let t=0;for(let k=w*7;k<w*7+7;k++)t+=+(a||[])[k]||0;return t;}
 function qStale(s,off){if(s!==state.mel||!CAL||off>0)return false;const [y,m,d]=(s.periodId||CAL.id).split("-").map(Number),sN=dayN(new Date(y,m-1,d)),aN=sN-1+7*off;
   return QENDS.some(q=>{const [a,b,c]=q.split("-").map(Number),x=dayN(new Date(a,b-1,c));return x>=aN&&x<sN;});}
+function noteStartE(){const m=state.mel;if(!CAL||(m.periodId||CAL.id)!==CAL.id||bxRec(m,"sickE").c||String(m.sickE??"").trim()==="")return;try{const v=starts(m).sickE;if(!m.seS||m.seS.pid!==CAL.id||m.seS.v!==v)m.seS={pid:CAL.id,v};}catch(e){}}
+$("sickE").addEventListener("change",()=>{const m=state.mel;if(who!=="mel"||!CAL||(m.periodId||CAL.id)!==CAL.id||!m.seS||m.seS.pid!==CAL.id)return;
+  try{if(Math.abs(starts(m).sickE-m.seS.v)>0.3&&m.calFrom!==CAL.id){m.calFrom=CAL.id;save();render();}}catch(e){}});
 function starts(s){
   if(s!==state.mel||!s.bx)return starts1(s);
-  const memo={},run=f=>{const b=bxRec(s,f),k=(b.a||"")+"|"+(b.c||"");return memo[k]||(memo[k]=withBox(s,f,()=>starts1(s)));};
-  const q=run("q160h"),e=run("sickE"),v=run("vacBal"),k=run("sickBal"),o={q:q.q,sickE:e.sickE,vac:v.vac,sick:k.sick};
+  const key=f=>{const b=bxRec(s,f);return (b.a||"")+"|"+(b.c||"");}, ek=key("sickE"), memo={}; let eS=null;
+  const run=f=>{const k=key(f);return memo[k]||(memo[k]=withBox(s,f,()=>starts1(s,k===ek?null:eS)));};
+  const e=run("sickE"); eS={start:e.sickE};
+  const q=run("q160h"),v=run("vacBal"),k=run("sickBal"),o={q:q.q,sickE:e.sickE,vac:v.vac,sick:k.sick};
   if(v.addV!==undefined)o.addV=v.addV; if(k.addS!==undefined)o.addS=k.addS; return o;}
-function starts1(s){
+function starts1(s,eO){
   const blank=v=>v===""||v==null;
   const raw={q:Math.max(0,num(s.q160h,0)),sickE:Math.max(0,num(s.sickE,0)),vac:blank(s.vacBal)?null:num(s.vacBal,0),sick:blank(s.sickBal)?null:num(s.sickBal,0)};
   const off=anchOff(s);
@@ -1529,7 +1568,10 @@ function starts1(s){
     const P=h.p,o={...raw},wkStart=addD(ps,7),qEndIn=QENDS.some(q=>{const [a,b,c]=q.split("-").map(Number),x=dayN(new Date(a,b-1,c));return x>=dayN(wkStart)&&x<dayN(new Date(y,m-1,d));});
     o.q=qEndIn?0:r1(raw.q+wkOT(P,1));
     const sd=parseDateMDY(s.senDate); let cS=0,cV=0;
-    if(sd){const cr=r1(wkWorked(P,1)/vacDivisor(yrsBetween(sd,addD(ps,13)))),r=wkSplit(raw.sickE,cr,yEndAt(addD(ps,14)));cS=r.toS;cV=r.toV;o.sickE=r.sickE;}
+    if(sd){const G=perLedger(P,ps,raw.sickE,{from:1,cal:{raw:raw.sickE,AN:dayN(ps)}});cS=G.toS;cV=G.toV;o.sickE=G.sickE;
+      const Gp=(eO||G.wk[1].reset)?perLedger(P,ps,Math.max(0,num(P.sickE,0)),{cal:snapCal(P,ps)}):null;
+      if(Gp&&eO){cS=r1(Gp.wk[1].toS-Gp.wk[1].lawX+Gp.lawS);cV=Gp.wk[1].toV;}
+      else if(Gp)cS=r1(cS+Gp.wk[0].lawX);}
     if(o.vac!==null)o.vac=r1(raw.vac+cV-wkSum(P.pto,1)*vacX(P));
     if(o.sick!==null)o.sick=r1(raw.sick+cS-wkSum(P.sickD,1));
     return o;
@@ -1537,15 +1579,17 @@ function starts1(s){
   if(off===0&&s===state.mel&&s.cpd&&CAL){
     const pid=s.periodId||CAL.id,[y,m,d]=pid.split("-").map(Number),ps=addD(new Date(y,m-1,d),-14),cp=s.cpd.split("-").map(Number);
     const h=(s.hist||[]).find(x=>x.pid===ymd(ps));
-    if(h&&h.p&&dayN(new Date(cp[0],cp[1]-1,cp[2]))<lawPostN(addD(ps,13))){const L=histFigures(h.p,ps).lawS||0;
-      if(L>0){const o={...raw};o.sickE=r1(raw.sickE+L);if(o.sick!==null)o.sick=r1(raw.sick+L);return o;}}}
+    if(h&&h.p&&parseDateMDY(h.p.senDate)&&dayN(new Date(cp[0],cp[1]-1,cp[2]))<lawPostN(addD(ps,13))){const G=perLedger(h.p,ps,Math.max(0,num(h.p.sickE,0)),{cal:snapCal(h.p,ps)}),L=G?G.lawS:0;
+      if(L>0){const o={...raw};o.sickE=r1(raw.sickE+(G.wk[1].reset?G.wk[1].lawX:L));if(o.sick!==null)o.sick=r1(raw.sick+L);return o;}}}
   if(off!==1)return raw;
   const o={...raw}; o.q=Math.max(0,r1(raw.q-wkOT(s,0)));
   let cS=0,cV=0; const sd=parseDateMDY(s.senDate);
-  if(sd){const [y,m,d]=(s.periodId||CAL.id).split("-").map(Number),cr=r1(wkWorked(s,0)/vacDivisor(yrsBetween(sd,new Date(y,m-1,d))));
-    if(raw.sickE<40){cS=cr;o.sickE=Math.max(0,r1(raw.sickE-cr));}else{cV=cr;
-      const y1=yEndAt(addD(new Date(y,m-1,d),7));if(y1!=null){const L1=lawSick(y1),L0=lawSick(Math.max(0,y1-wkReal(s,0)));
+  if(sd){const [y,m,d]=(s.periodId||CAL.id).split("-").map(Number),cr=r1(wkWorked(s,0)/wkDiv(sd,new Date(y,m-1,d)));
+    const pvE=(()=>{const h=(s.hist||[]).find(x=>x.pid===ymd(addD(new Date(y,m-1,d),-14)));return h&&h.sickEEnd!=null?h.sickEEnd:(s.seS&&s.seS.pid===(s.periodId||CAL.id))?s.seS.v:null;})(), crossed=raw.sickE>=40&&raw.sickE-cr<40&&pvE!==null&&pvE<40&&Math.abs(r1(pvE+cr)-raw.sickE)<0.15;
+    if(raw.sickE<40||crossed){cS=cr;o.sickE=Math.max(0,r1(raw.sickE-cr));}else{cV=cr;
+      const y1=yEndIn(lastAnn(sd,new Date(y,m-1,d)),addD(new Date(y,m-1,d),7));if(y1!=null){const L1=lawSick(y1),L0=lawSick(Math.max(0,y1-wkReal(s,0)));
         if(L1>=raw.sickE-0.05){const x=Math.max(0,r1(raw.sickE-Math.max(L0,40)));cS=x;o.sickE=r1(raw.sickE-x);}}}}
+  if(eO&&sd){const [y,m,d]=(s.periodId||CAL.id).split("-").map(Number),G=perLedger(s,new Date(y,m-1,d),eO.start);if(G){cS=r1(G.wk[0].toS-G.wk[0].lawX);cV=G.wk[0].toV;}}
   if(o.vac!==null)o.vac=r1(raw.vac-cV+wkSum(s.pto,0)*vacX(s));
   if(o.sick!==null)o.sick=r1(raw.sick-cS+wkSum(s.sickD,0));
   o.addV=cV;o.addS=cS;
@@ -1639,7 +1683,7 @@ $("sickTog").onclick=()=>{const s=state[who];s.showSick=!s.showSick;renderSick()
 function snapPeriod(){
   const s=state.mel; if(!CAL||!s.periodId||s.periodId===CAL.id)return;
   const [y,m,d]=s.periodId.split("-").map(Number), st=starts(s);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   {const av=bxRec(s,"vacBal").a||null,as=bxRec(s,"sickBal").a||null;pr.lv={a:av,v:s.vacBal??"",s:s.sickBal??""};if(as!==av)pr.lv.as=as;}
   {const c0=consStart(s);pr.consW=(String(s.consW??"").trim()===""&&!c0)?"":String(c0);pr.cwf=1;}
   {const w1={};if(boxOff(s,"q160h")===1)w1.q=1;if(boxOff(s,"consW")===1)w1.c=Math.max(0,Math.floor(num(s.consW,0)));if(w1.q||w1.c!=null)pr.w1=w1;else delete pr.w1;}
@@ -1647,28 +1691,23 @@ function snapPeriod(){
   const e=histFigures(pr,new Date(y,m-1,d)); e.pid=s.periodId; e.p=pr; e.st=st; e.sig=hrsSig(pr);
   const H=(s.hist||(s.hist=[])).filter(x=>x.pid!==e.pid); H.unshift(e); s.hist=H.slice(0,26);
 }
-function histFigures(pr,os){
+function histFigures(pr,os,live){
   const oc=calFor(os), c=calc(pr,oc), t=a=>r1((a||[]).reduce((x,v)=>x+(+v||0),0)), f2=v=>Math.round(v*100)/100;
   const e={pay:ymd(oc.pay),reg:r1(c.st),ot:r1(c.ot),dt:r1(c.dt),vac:t(pr.pto),sick:t(pr.sickD),hol:r1(c.holH),
     stPay:f2(c.stPay),otPay:f2(c.otPay),dtPay:f2(c.dtPay),holPay:f2(c.holPay||0),gross:f2(c.gross),fed:f2(c.fed),fica:f2(c.fica),
     other:f2(c.gross-c.fed-c.fica-c.net),net:f2(c.net),rate:c.r,qEnd:r1(c.qEnd),holW:r1(c.holW||0)};
   const sd=parseDateMDY(pr.senDate); let sickE=Math.max(0,num(pr.sickE,0)),toS=0,toV=0,lawS=0;
-  if(sd){const div=vacDivisor(yrsBetween(sd,addD(os,13)));let aOff=null;
-    for(const Y of [os.getFullYear(),os.getFullYear()+1]){const o=dayN(new Date(Y,sd.getMonth(),sd.getDate()))-dayN(os);if(o>=0&&o<=13&&aOff===null)aOff=o;}
-    let reset=false;for(const w of [0,1]){if(aOff!==null&&!reset&&aOff<=7*w){sickE=0;reset=true;}
-      const wh=wkWorked(pr,w);
-      const cr=r1(wh/div),r=wkSplit(sickE,cr,yEndAt(addD(os,7*w+7)));sickE=r.sickE;toS=r1(toS+r.toS);toV=r1(toV+r.toV);lawS=r1(lawS+r.lawX);}
-    if(aOff!==null&&!reset)sickE=0;}
+  if(sd){const G=perLedger(pr,os,sickE,live?{}:{cal:snapCal(pr,os)});sickE=G.sickE;toS=G.toS;toV=G.toV;lawS=G.lawS;}
   e.sickEEnd=sickE; e.lawS=lawS; e.vacEarned=sd?toV:null; e.sickEarned=sd?toS:null;
-  if(pr.vacBal!=="")e.vacEnd=r1(num(pr.vacBal,0)+toV-t(pr.pto)*vacX(pr));
-  if(pr.sickBal!=="")e.sickEnd=r1(num(pr.sickBal,0)+toS-t(pr.sickD));
+  if(pr.vacBal!=="")e.vacEnd=r1(num(pr.vacBal,0)+toV-Math.max(0,t(pr.pto)-(c.vacCut||0))*vacX(pr));
+  if(pr.sickBal!=="")e.sickEnd=r1(num(pr.sickBal,0)+toS-Math.max(0,t(pr.sickD)-(c.sickCut||0)));
   return e;
 }
 function addEnds(){const s=state.mel,h=(s.hist||[])[0];if(!h||h.p)return;if(h.qEnd===undefined)h.qEnd=num(s.q160h,0);if(s.vacBal!==""&&s.vacBal!=null)h.vacEnd=num(s.vacBal,0);if(s.sickBal!==""&&s.sickBal!=null)h.sickEnd=num(s.sickBal,0);}
 
 function legacyInit(i,vals,noSave){
   const s=state.mel,h=s.hist[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
   if(i===0&&CAL&&s.periodId===CAL.id&&h.pid===ymd(addD(CAL.start,-14))){const wkd=w=>[5,6].some(j=>((+pr.hours[w*7+j]||0)+(+(pr.otD||[])[w*7+j]||0))>0);if(wkd(0)&&wkd(1))pr.consW=String(Math.max(0,consStart(s)-2));}
   pr.cwf=1;
@@ -1734,28 +1773,33 @@ function saveHistEdit(i,vals,quiet){
     legacyInit(i,v,true);const nh=state.mel.hist[i];Object.keys(P).forEach(k=>delete P[k]);Object.assign(P,nh.p,ui);nh.p=P;nh.fill=true;if(!quiet){write();save();render();}return {dQ:0,dV:0,dS:0};}}
   const s=state.mel,H=s.hist,h=H[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
   const cEnd=(q,d0)=>calc(q,calFor(d0)).consEnd, cO=cEnd(h.p,os);
+  const pre={};for(let j=i-1;j>=0;j--){const L=H[j];if(L.p){const [a,b,c]=L.pid.split("-").map(Number);try{pre[j]=histFigures(L.p,new Date(a,b-1,c));}catch(e){}}}
   const o=histFigures(h.p,os), w1=h.p.w1, q1=w1&&w1.q?wkOT(h.p,0):0; Object.assign(h.p,vals);
   if(w1){if(w1.q)h.p.q160h=String(Math.max(0,r1(num(h.p.q160h,0)-(wkOT(h.p,0)-q1))));
     if(w1.c!=null)h.p.consW=String([5,6].some(j=>((+h.p.hours[j]||0)+(+(h.p.otD||[])[j]||0))>0)?Math.max(0,w1.c-1):0);}
   const n=histFigures(h.p,os);
   let cOld=cO,cNew=cEnd(h.p,os),cN0=dayN(os),cChain=cOld!==cNew; const cInt=v=>Math.max(0,Math.floor(num(v,0)));
-  const dQ=r1(n.qEnd-o.qEnd), dV=(n.vacEnd!=null&&o.vacEnd!=null)?r1(n.vacEnd-o.vacEnd):0, dS=(n.sickEnd!=null&&o.sickEnd!=null)?r1(n.sickEnd-o.sickEnd):0, dE=r1(n.sickEEnd-o.sickEEnd);
+  let dQ=r1(n.qEnd-o.qEnd), dV=(n.vacEnd!=null&&o.vacEnd!=null)?r1(n.vacEnd-o.vacEnd):0, dS=(n.sickEnd!=null&&o.sickEnd!=null)?r1(n.sickEnd-o.sickEnd):0, dE=r1(n.sickEEnd-o.sickEEnd);
+  const d0={dQ,dV,dS};
   const keep={pid:h.pid,p:h.p,st:h.st,sig:hrsSig(h.p)}; H[i]=Object.assign(keep,n);
   const endN=dayN(addD(os,13)), qBreak=toN=>QENDS.some(q=>{const [a,b,c]=q.split("-").map(Number),x=dayN(new Date(a,b-1,c));return x>=endN&&x<toN;});
   for(let j=i-1;j>=0;j--){const L=H[j],[ly,lm,ld]=L.pid.split("-").map(Number),lN=dayN(new Date(ly,lm-1,ld));const qOk=!qBreak(lN);
     if(cChain){if(L.p&&lN===cN0+14&&cInt(L.p.consW)===cOld){const d0=new Date(ly,lm-1,ld),a=cEnd(L.p,d0);L.p.consW=String(cNew);cOld=a;cNew=cEnd(L.p,d0);cN0=lN;if(cOld===cNew)cChain=false;}else cChain=false;}
-    if(L.p){if(qOk)L.p.q160h=String(r1(num(L.p.q160h,0)+dQ));if(L.p.vacBal!=="")L.p.vacBal=String(r1(num(L.p.vacBal,0)+dV));if(L.p.sickBal!=="")L.p.sickBal=String(r1(num(L.p.sickBal,0)+dS));L.p.sickE=String(r1(num(L.p.sickE,0)+dE));
-      H[j]=Object.assign({pid:L.pid,p:L.p,st:L.st},L.fill?{fill:true}:{},L.sig?{sig:L.sig}:{},histFigures(L.p,new Date(ly,lm-1,ld)));}
+    if(L.p){const d1=new Date(ly,lm-1,ld),oL=pre[j]||histFigures(L.p,d1);
+      if(qOk)L.p.q160h=String(r1(num(L.p.q160h,0)+dQ));if(L.p.vacBal!=="")L.p.vacBal=String(r1(num(L.p.vacBal,0)+dV));if(L.p.sickBal!=="")L.p.sickBal=String(r1(num(L.p.sickBal,0)+dS));L.p.sickE=String(Math.max(0,r1(num(L.p.sickE,0)+dE)));
+      const nL=histFigures(L.p,d1);H[j]=Object.assign({pid:L.pid,p:L.p,st:L.st},L.fill?{fill:true}:{},L.sig?{sig:L.sig}:{},nL);
+      if(qOk)dQ=r1(nL.qEnd-oL.qEnd);if(nL.vacEnd!=null&&oL.vacEnd!=null)dV=r1(nL.vacEnd-oL.vacEnd);if(nL.sickEnd!=null&&oL.sickEnd!=null)dS=r1(nL.sickEnd-oL.sickEnd);dE=r1(nL.sickEEnd-oL.sickEEnd);}
     else{if(qOk&&L.qEnd!=null)L.qEnd=r1(L.qEnd+dQ);if(L.vacEnd!=null)L.vacEnd=r1(L.vacEnd+dV);if(L.sickEnd!=null)L.sickEnd=r1(L.sickEnd+dS);}}
   const lv=f=>!bxRec(s,f).c, lQ=lv("q160h"), lV=lv("vacBal"), lS=lv("sickBal"), lE=lv("sickE");
   if(lQ){if(CAL&&!qBreak(dayN(CAL.start))&&dQ)s.q160h=String(r1(num(s.q160h,0)+dQ));
     if(s.qRoll&&dQ&&s.qRoll.val!=null)s.qRoll.val=num(s.q160h,0);}
   if(lV&&dV&&s.vacBal!==""&&s.vacBal!=null)s.vacBal=String(Math.max(0,r1(num(s.vacBal,0)+dV)));
   if(lS&&dS&&s.sickBal!==""&&s.sickBal!=null)s.sickBal=String(Math.max(0,r1(num(s.sickBal,0)+dS)));
-  if(lE&&dE)s.sickE=String(Math.max(0,r1(num(s.sickE,0)+dE)));
+  const gapReset=(()=>{try{const lr=s.lRoll,h0=H[0];if(!lr||!lr.reset||lr.to!==s.periodId)return false;if(!h0||!h0.p||h0.pid!==lr.from)return true;const [a,b,c]=h0.pid.split("-").map(Number),G=perLedger(h0.p,new Date(a,b-1,c),Math.max(0,num(h0.p.sickE,0)),{noLaw:true});return !(G&&G.reset);}catch(e){return false;}})();
+  if(lE&&dE&&!gapReset)s.sickE=String(Math.max(0,r1(num(s.sickE,0)+dE)));
   if(cChain&&CAL&&s.periodId===CAL.id&&dayN(CAL.start)===cN0+14&&lv("consW")&&cInt(s.consW)===cOld)s.consW=String(cNew);
   const held=(!lQ&&dQ)||(!lV&&dV)||(!lS&&dS);
-  if(!quiet){write(); save(); render();} return held?{dQ:lQ?dQ:0,dV:lV?dV:0,dS:lS?dS:0,held:true}:{dQ,dV,dS};
+  if(!quiet){write(); save(); render();} return held?{dQ:lQ?d0.dQ:0,dV:lV?d0.dV:0,dS:lS?d0.dS:0,held:true}:d0;
 }
 const hwH=h=>h.holW!=null?h.holW:(h.holPay&&h.rate?r1(h.holPay/(h.rate*2)):0);
 function renderHist(){
@@ -1806,17 +1850,12 @@ function renderHist(){
 function rollLeave(){
   const s=state.mel; if(!CAL||!s.periodId||s.periodId===CAL.id)return;
   const [y,m,d]=s.periodId.split("-").map(Number), os=new Date(y,m-1,d), osN=dayN(os), gapN=dayN(CAL.start)-osN;
-  const tot=a=>r1((a||[]).reduce((x,v)=>x+(+v||0),0)), vacUsed=r1(tot(s.pto)*vacX(s)), sickUsed=tot(s.sickD), st0=starts(s);
+  const cut=(()=>{try{const c=calc(s,calFor(os));return {v:c.vacCut||0,s:c.sickCut||0};}catch(e){return {v:0,s:0};}})();
+  const tot=a=>r1((a||[]).reduce((x,v)=>x+(+v||0),0)), vacUsed=r1(Math.max(0,tot(s.pto)-cut.v)*vacX(s)), sickUsed=r1(Math.max(0,tot(s.sickD)-cut.s)), st0=starts(s);
   const sd=parseDateMDY(s.senDate); let sickE=st0.sickE, toS=0, toV=0, reset=false;
   if(sd){
-    const div=vacDivisor(yrsBetween(sd,addD(os,13)));
-    let aOff=null; for(const Y of [os.getFullYear(),os.getFullYear()+1]){const o=dayN(new Date(Y,sd.getMonth(),sd.getDate()))-osN;if(o>=0&&o<gapN&&aOff===null)aOff=o;}
-    for(const w of [0,1]){
-      if(aOff!==null&&!reset&&aOff<=7*w){sickE=0;reset=true;}
-      const wh=wkWorked(s,w);
-      const cr=r1(wh/div),r=wkSplit(sickE,cr,yEndAt(addD(os,7*w+7)));sickE=r.sickE;toS=r1(toS+r.toS);toV=r1(toV+r.toV);
-    }
-    if(aOff!==null&&!reset){sickE=0;reset=true;}
+    const G=perLedger(s,os,sickE); sickE=G.sickE; toS=G.toS; toV=G.toV; reset=G.reset;
+    if(!reset)for(const Y of [os.getFullYear(),os.getFullYear()+1]){const o=dayN(new Date(Y,sd.getMonth(),sd.getDate()))-osN;if(o>13&&o<gapN){sickE=0;reset=true;}}
     s.sickE=String(sickE); $("sickE").value=sickE;
   }
   if(st0.vac!==null){s.vacBal=String(Math.max(0,r1(st0.vac+toV-vacUsed)));$("vacBal").value=s.vacBal;}
@@ -1902,7 +1941,9 @@ function leaveLedger(p,pidIn){
     (m.hist||[]).forEach(h=>put(h.pid,h.p));if(m.periodId&&dN(m.periodId)<P0)put(m.periodId,m);
     for(let n=Math.min(AV,AS);n<P0;n++){const u=M.get(n);if(u){if(lv!==null&&n>=AV)lv=r1(lv-u[0]);if(ls!==null&&n>=AS)ls=r1(ls-u[1]);}}}
   const cr1=(()=>{try{const sd=parseDateMDY(p.senDate),yv=String(p.senYrs??"").trim(),yrs=isViz?(yv===""||isNaN(+yv)?null:Math.max(0,Math.floor(+yv))):(sd?yrsBetween(sd,addD(nDate(P0),13)):null);if(yrs===null)return {v:0,s:0};
-    const cr=r1(wkWorked(p,0)/vacDivisor(yrs)),e=isCur?starts(m).sickE:Math.max(0,num(p.sickE,0));return e<40?{v:0,s:cr}:{v:cr,s:0};}catch(e){return {v:0,s:0};}})();
+    const e=isCur?starts(m).sickE:Math.max(0,num(p.sickE,0));
+    if(!isViz){const G=perLedger(p,nDate(P0),e,{noLaw:true});if(G)return {v:G.wk[0].toV,s:G.wk[0].toS};}
+    const cr=r1(wkWorked(p,0)/vacDivisor(yrs));return e<40?{v:0,s:cr}:{v:cr,s:0};}catch(e){return {v:0,s:0};}})();
   const vx=vacX(p),out={availV:lv,availS:ls,overV:{},overS:{},cutV:0,cutS:0,days:[]};
   for(let pos=0;pos<14;pos++){const w=pos<7?0:1,i=ORDER[pos%7],k=w*7+i;if(pos===7){if(lv!==null&&AV<=P0)lv=r1(lv+cr1.v);if(ls!==null&&AS<=P0)ls=r1(ls+cr1.s);}
     const inV=P0+pos>=AV,inS=P0+pos>=AS;if(!inV&&!inS)continue;
@@ -2043,11 +2084,12 @@ function tick(){const t=new Date(),c=calFor(t);const changed=!CAL||c.todayYmd!==
 setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
-const NOTES_VERSION=54;
+const NOTES_VERSION=55;
 const NOTES=[
-  'New look. Same numbers',
-  'The Hours Calculator tab is just called Hours now, and the Default button is called Reset',
-  'Shorter notes and tips, so there’s less to read',
+  'Anniversary: sick earned now starts over the same way on every screen',
+  'Past pay periods in History no longer shift after an anniversary or when you copy new numbers',
+  'Fixing an old pay period in History now carries through the later ones correctly',
+  'New look from the last update: same numbers, Hours Calculator is now Hours, Default is now Reset',
   'The 10¢ cost-of-living raise started with the Dec 24 check. Add it to your hourly rate if you haven’t'
 ];
 function showNotes(){if(!ack){$("ackBox").hidden=false;try{$("ackOk").focus();}catch(e){}return;}if(seen<NOTES_VERSION){$("wnList").innerHTML=NOTES.map(n=>`<li>${n}</li>`).join("");$("whatsnew").hidden=false;try{$("wnOk").focus();}catch(e){}}}

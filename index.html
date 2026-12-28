@@ -670,6 +670,7 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
       <p class="label sec">Earnings</p>
       <table id="earn"></table>
       <p class="label sec">Deductions</p>
+      <label class="check" id="exemptRow"><input type="checkbox" id="exempt"> <span>W-4 exempt on this check</span></label>
       <table id="ded"></table>
       <p class="note acc">Usually within about $10 of your stub when your setup matches it. A raise partway through the period, back pay, a bonus, or hitting the yearly 401(k) limit will throw it off more.</p>
       <p class="note" id="note"></p>
@@ -929,7 +930,8 @@ function calc(p,calOv,forceCut){
   const med=((cal&&!cal.medOn)?0:Math.max(0,num(p.med,0)))+oPre;
   const ftg=gross-med-k;
   const fedBase=fedWH(ftg,p.fs,credit,!!p.step2);
-  const fed=fedBase+(+p.extra||0);
+  const fedSkip=p.exempt?fedBase+(+p.extra||0):0;
+  const fed=fedBase+(+p.extra||0)-fedSkip;
   const ytdOld=!!(cal&&cal.pay&&p.ytdYr&&cal.pay.getFullYear()>+p.ytdYr&&num(p.ytd,0)>0);
   const ytd=ytdOld?0:Math.max(0,num(p.ytd,0)), fw=Math.max(0,gross-med), room=Math.max(0,SSB-ytd);
   const ss=0.062*Math.min(fw,room);
@@ -941,11 +943,12 @@ function calc(p,calOv,forceCut){
   const dues=cal?((cal.duesOn?duesM:0)+(cal.mnplOn?mnplM:0)):(p.dues?duesM+mnplM:0);
   const loan=+p.loan||0;
   const net=gross-med-k-fed-fica-pfml-ltc-lni-dues-loan-oPost-espp-kR-kA;
-  return {vacCut,sickCut,vacShort,sickShort,vacAvail,sickAvail,kR,kA,cal,qReset,qAt,qWk,wkndDbl,consEnd,espp,esppPct,days,q0,qEnd,oPre,oPost,credit,st,pto,ot,dt,leave,holH,holW,holPay,worked,r,stPay,otPay,dtPay,gross,k,ftg,fedBase,fed,med,ytd,ytdOld,room,ss,mc,mcAdd,fica,pfml,ltc,lni,duesM,mnplM,dues,loan,net};
+  return {vacCut,sickCut,vacShort,sickShort,vacAvail,sickAvail,kR,kA,cal,qReset,qAt,qWk,wkndDbl,consEnd,espp,esppPct,days,q0,qEnd,oPre,oPost,credit,st,pto,ot,dt,leave,holH,holW,holPay,worked,r,stPay,otPay,dtPay,gross,k,ftg,fedBase,fedSkip,fed,med,ytd,ytdOld,room,ss,mc,mcAdd,fica,pfml,ltc,lni,duesM,mnplM,dues,loan,net};
 }
 
 function read(){
   const s=state[who];
+  if($("exempt").checked)s.exempt=true;else delete s.exempt;
   s.step2=$("step2").checked; s.q160h=$("q160h").value; s.consW=$("consW").value;
   {const m=$("senM").value.replace(/\D/g,""),d=$("senD").value.replace(/\D/g,""),y=$("senY").value.replace(/\D/g,"");s.senDate=(m||d||y)?`${m}/${d}/${y}`:"";} s.senYrs=$("senYrs").value; s.sickE=$("sickE").value; s.vacBal=$("vacBal").value; s.sickBal=$("sickBal").value; s.shift3=$("shift3").checked;
   s.hsS=$("hsS").value; s.hsE=$("hsE").value; s.hsL=$("hsL").value; if(who==="prev"||who==="plan"){const m=state.mel;m.hsS=s.hsS;m.hsE=s.hsE;m.hsL=s.hsL;} s.hIn=$("hIn").value; s.hOut=$("hOut").value; s.hClaim=$("hLunch").checked; s.hHol=$("hHol").checked;
@@ -978,7 +981,7 @@ function write(){
   {const pt=String(s.senDate||"").split(/[\/\-.]/);$("senM").value=pt[0]||"";$("senD").value=pt[1]||"";$("senY").value=pt[2]||"";} $("senYrs").value=s.senYrs??""; $("sickE").value=s.sickE??""; $("vacBal").value=s.vacBal??""; $("sickBal").value=s.sickBal??""; $("shift3").checked=!!s.shift3;
   $("hDay").value=hdVal(s.hDay); {const sh=(who==="prev"||who==="plan")?state.mel:s;$("hsS").value=sh.hsS||"6:00"; $("hsE").value=sh.hsE||"2:30"; $("hsL").value=sh.hsL??30;}
   $("hIn").value=s.hIn||""; $("hOut").value=s.hOut||""; $("hLunch").checked=!!s.hClaim; $("hHol").checked=!!s.hHol;
-  $("step2").checked=!!s.step2; $("q160h").value=s.q160h??(s.q160?160:""); $("consW").value=s.consW??"";
+  $("exempt").checked=!!s.exempt; $("step2").checked=!!s.step2; $("q160h").value=s.q160h??(s.q160?160:""); $("consW").value=s.consW??"";
   $("espp").value=s.espp||""; $("k401r").value=s.k401r||""; $("k401a").value=s.k401a||"";
   $("more").open=!!((+s.credit||0)||(+s.oPre||0)||(+s.oPost||0)||s.step2||(+s.espp||0));
   $("med").value=s.med??MED; $("duesAmt").value=s.duesAmt??DUES; $("mnpl").value=s.mnpl??MNPL; $("ytd").value=s.ytd??"";
@@ -1347,11 +1350,12 @@ function render(){noteStartE();renderQEnd();
   $("netCap").textContent=who==="prev"?"Pending check · take-home":who==="plan"?"Plan · take-home":`${PEOPLE[who].name} · take-home this check`;$("sticky").firstElementChild.textContent=who==="tif"?"What-if":"Take-home";
   if(vcal()){const C=vcal(),ord=["1st","2nd","3rd"][C.rank-1]||C.rank+"th";$("plateStamp").textContent=`${MON[C.pay.getMonth()]} ${ord} check · paid ${C.pay.getMonth()+1}/${C.pay.getDate()}${who==="prev"?" · pending":""}`;}
   else $("plateStamp").textContent="What-if · not a real check";
+  if(s.exempt)$("plateStamp").textContent+=" · W-4 exempt";
   $("dtTag").hidden=!(c.qEnd>=160&&(c.dt>0||c.ot===0)&&!noRate);
   $("net").textContent=noRate?"Add your rate":empty?"Add your hours":money(c.net);
   $("kGross").textContent=(noRate||empty)?"—":money(c.gross);
-  $("kMonth").textContent=(noRate||empty)?"—":money(c.net*2);
-  $("kYear").textContent=(noRate||empty)?"—":money(c.net*26);
+  $("kMonth").textContent=(noRate||empty)?"—":money(c.net*2-c.fedSkip);
+  $("kYear").textContent=(noRate||empty)?"—":money(c.net*26-c.fedSkip*25);
   $("earn").innerHTML=
     row("Straight time",`${(c.st).toFixed(1)} hrs worked${(()=>{const v=sum(s.pto||[]),k=sum(s.sickD||[]);const b=r1([...Array(14).keys()].reduce((t,k)=>t+bvPaid(s,k),0));return (v-c.vacCut>0?` + ${r1(v-c.vacCut)} vacation`:"")+(k-c.sickCut>0?` + ${r1(k-c.sickCut)} sick`:"")+(b>0?` + ${b} bereavement`:"");})()}${c.leave?` + ${c.leave} leave`:""}${c.holH?` + ${c.holH} holiday`:""} × $${c.r.toFixed(2)}`,money(c.stPay))+
     row("Overtime 1.5×",`${c.ot.toFixed(1)} hrs × $${(c.r*1.5).toFixed(2)}${c.qReset?` · old quarter ${c.q0} → ${+c.qAt.toFixed(1)} hrs, new quarter ${+c.qEnd.toFixed(1)} hrs`:(c.q0||c.qEnd>=160?` · quarter OT ${c.q0} → ${+c.qEnd.toFixed(1)} hrs${c.qEnd>=160?" (past 160: extra OT at 2×)":""}`:"")}`,money(c.otPay))+
@@ -1362,7 +1366,7 @@ function render(){noteStartE();renderQEnd();
     (c.holW?row("Holiday worked 2×",`${+c.holW.toFixed(2)} hrs × $${(c.r*2).toFixed(2)}`,money(c.holPay)):"")+
     `<tr class="tot"><td>Gross pay</td><td class="n">${money(c.gross)}</td></tr>`;
   $("ded").innerHTML=
-    row("Federal income tax",`${FSN[s.fs]||FSN.mfj} · ${money(c.fedBase)} base + ${money(+s.extra||0)} W-4 extra${c.credit?` · after ${money(c.credit)}/yr dependents credit`:""}`,money(c.fed))+
+    row("Federal income tax",s.exempt?`W-4 exempt · ${money(c.fedSkip)} not taken out. Set it aside for tax time`:`${FSN[s.fs]||FSN.mfj} · ${money(c.fedBase)} base + ${money(+s.extra||0)} W-4 extra${c.credit?` · after ${money(c.credit)}/yr dependents credit`:""}`,money(c.fed))+
     row("Social Security",c.room<=0?"Stopped: past $184,500 for the year":(c.room<c.gross-c.med?`6.2%, stops this check at $184,500 for the year`:"6.2% of gross after medical"),money(c.ss))+
     row("Medicare",c.mcAdd>0?`1.45% + 0.9% extra over $200,000 (${money(c.mcAdd)})`:"1.45% of gross after medical",money(c.mc))+
     row("401(k) pre-tax",`${+s.k401||0}% of straight-time pay, before tax`,money(c.k))+
@@ -1421,6 +1425,7 @@ const INFO={
   vacBal:"Hours Balance in the Vacation box. The app adds what you earn and takes off what you use. You can leave it blank.",
   sickBal:"Hours Balance in the Sick Leave box. Works the same way as vacation.",
   shift3:"Each hour you work counts as 8/6.5 toward vacation and sick, and a 6.5-hr vacation day takes 8.",
+  exempt:"Shows this check with no federal income tax taken out. Social Security, Medicare and the rest still come out. It turns itself off for the next pay period. The IRS only allows exempt if you owed no federal income tax last year and expect to owe none this year.",
   step2:"Only check this if Step 2 on your W-4 is checked (2 jobs, or your spouse works). It takes out more federal tax."
 };
 Object.entries(INFO).forEach(([id,txt])=>{
@@ -1708,7 +1713,7 @@ function addEnds(){const s=state.mel,h=(s.hist||[])[0];if(!h||h.p)return;if(h.qE
 function legacyInit(i,vals,noSave){
   const s=state.mel,h=s.hist[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
   const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
-  Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
+  delete pr.exempt; Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
   if(i===0&&CAL&&s.periodId===CAL.id&&h.pid===ymd(addD(CAL.start,-14))){const wkd=w=>[5,6].some(j=>((+pr.hours[w*7+j]||0)+(+(pr.otD||[])[w*7+j]||0))>0);if(wkd(0)&&wkd(1))pr.consW=String(Math.max(0,consStart(s)-2));}
   pr.cwf=1;
   const endE=Math.max(0,(i===0&&CAL&&h.pid===ymd(addD(CAL.start,-14)))?starts(s).sickE:num(s.sickE,0)), sd=parseDateMDY(s.senDate);
@@ -1770,7 +1775,7 @@ $("histAdd").onclick=()=>{const b=$("histAddBox");b.hidden=!b.hidden;renderHistA
 function saveHistEdit(i,vals,quiet){
   {const h0=state.mel.hist[i];if(h0&&h0.fill){const P=h0.p,v={hours:P.hours.slice(),otD:(P.otD||[]).slice(),pto:(P.pto||[]).slice(),sickD:(P.sickD||[]).slice(),holD:(P.holD||[]).slice()};["lwD","bvD","mlD","mxD"].forEach(a=>{if(P[a])v[a]=P[a].slice();});Object.assign(v,vals);
     const ui={};["hDay","hIn","hOut","hClaim","hHol","hsS","hsE","hsL","showSick","showLw","showBv","showMl","showMx"].forEach(k=>{if(P[k]!==undefined)ui[k]=P[k];});
-    legacyInit(i,v,true);const nh=state.mel.hist[i];Object.keys(P).forEach(k=>delete P[k]);Object.assign(P,nh.p,ui);nh.p=P;nh.fill=true;if(!quiet){write();save();render();}return {dQ:0,dV:0,dS:0};}}
+    const ex=!!P.exempt;legacyInit(i,v,true);const nh=state.mel.hist[i];if(ex){const [hy,hm,hd]=nh.pid.split("-").map(Number);nh.p.exempt=true;Object.assign(nh,histFigures(nh.p,new Date(hy,hm-1,hd)));}Object.keys(P).forEach(k=>delete P[k]);Object.assign(P,nh.p,ui);nh.p=P;nh.fill=true;if(!quiet){write();save();render();}return {dQ:0,dV:0,dS:0};}}
   const s=state.mel,H=s.hist,h=H[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
   const cEnd=(q,d0)=>calc(q,calFor(d0)).consEnd, cO=cEnd(h.p,os);
   const pre={};for(let j=i-1;j>=0;j--){const L=H[j];if(L.p){const [a,b,c]=L.pid.split("-").map(Number);try{pre[j]=histFigures(L.p,new Date(a,b-1,c));}catch(e){}}}
@@ -1822,7 +1827,7 @@ function renderHist(){
     }else{
     dt.innerHTML=`<summary><span>${md(os)} – ${md(addD(os,13))}<small>Paid ${md(new Date(py,pm-1,pd))}</small></span><b>${money(h.net)}</b></summary><div class="hdet">`+`<p class="hh"><span>${h.reg} Reg · ${r1(h.ot+h.dt+hwH(h))} OT · ${h.vac} Vac · ${h.sick} Sick${[["lwD","LWOP"],["mxD","Misc LWOP"],["bvD","Bereavement"],["mlD","Military"]].map(([a,l])=>(x=>x?` · ${x} ${l}`:"")(r1(((h.p||{})[a]||[]).reduce((t,v)=>t+(+v||0),0)))).join("")}</span></p>`+
       row("Straight time",money(h.stPay))+row(`OT 1.5× (${h.ot} hrs)`,money(h.otPay))+row(`Double time (${h.dt} hrs)`,money(h.dtPay))+(h.holPay?row(`Holiday worked 2× (${hwH(h)} hrs)`,money(h.holPay)):"")+
-      row("Gross",money(h.gross),"t")+row("Federal income tax","−"+money(h.fed))+row("Social Security + Medicare","−"+money(h.fica))+row("Everything else","−"+money(h.other))+
+      row("Gross",money(h.gross),"t")+row(h.p&&h.p.exempt?"Federal income tax (W-4 exempt)":"Federal income tax","−"+money(h.fed))+row("Social Security + Medicare","−"+money(h.fica))+row("Everything else","−"+money(h.other))+
       row("Take-home",money(h.net),"t")+
       (h.vacEarned!=null?row("Vacation earned","+"+h.vacEarned+" hrs")+row("Sick leave earned","+"+h.sickEarned+" hrs"):(()=>{const sd=parseDateMDY((h.p||state.mel).senDate);if(!sd)return row("PTO earned","add seniority date");const T=r1((h.reg+h.ot+h.dt)/vacDivisor(yrsBetween(sd,addD(os,13))));return row("PTO earned (vacation + sick)","+"+T+" hrs");})())+(h.qEnd!==undefined?row("Quarter OT at end",h.qEnd+" hrs"):"")+(h.vacEnd!==undefined?row("Vacation at end",h.vacEnd+" hrs"):"")+(h.sickEnd!==undefined?row("Sick at end",h.sickEnd+" hrs"):"")+
       (h._msg?`<p class="hmsg">${h._msg}</p>`:"")+
@@ -1889,7 +1894,7 @@ function renderQRoll(){
 }
 function autoRoll(){const m=state.mel;if(!CAL||m.periodId===undefined||m.periodId>=CAL.id)return false;
   const w0=who;if(who!=="mel"){read();who="mel";PPID=null;PLID=null;write();}
-  read();snapPeriod();rollLeave();rollQuarter();addEnds();m.anch=CAL.id;delete m.cpd;delete m.bx;XROWS.forEach(r=>{m[r[1]]=false;});clearDays();
+  read();snapPeriod();rollLeave();rollQuarter();addEnds();m.anch=CAL.id;delete m.cpd;delete m.bx;delete m.exempt;$("exempt").checked=false;XROWS.forEach(r=>{m[r[1]]=false;});clearDays();
   m.hDay=null;hdPick=null;write();render();
   if(m.plans)Object.keys(m.plans).forEach(pid=>{if(pid<=CAL.id)delete m.plans[pid];});
   if(w0==="tif"){read();who="tif";write();render();}
@@ -2084,12 +2089,10 @@ function tick(){const t=new Date(),c=calFor(t);const changed=!CAL||c.todayYmd!==
 setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
-const NOTES_VERSION=55;
+const NOTES_VERSION=56;
 const NOTES=[
+  'New: “W-4 exempt on this check” under Deductions shows your check with no federal income tax taken out. It’s for one check and turns itself off next pay period',
   'Anniversary: sick earned now starts over the same way on every screen',
-  'Past pay periods in History no longer shift after an anniversary or when you copy new numbers',
-  'Fixing an old pay period in History now carries through the later ones correctly',
-  'New look from the last update: same numbers, Hours Calculator is now Hours, Default is now Reset',
   'The 10¢ cost-of-living raise started with the Dec 24 check. Add it to your hourly rate if you haven’t'
 ];
 function showNotes(){if(!ack){$("ackBox").hidden=false;try{$("ackOk").focus();}catch(e){}return;}if(seen<NOTES_VERSION){$("wnList").innerHTML=NOTES.map(n=>`<li>${n}</li>`).join("");$("whatsnew").hidden=false;try{$("wnOk").focus();}catch(e){}}}

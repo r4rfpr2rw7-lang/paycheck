@@ -534,6 +534,18 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
 @media (prefers-color-scheme:light){:root{--good:#0a6f37}}
 @media (prefers-color-scheme:dark){:root.viz:not([data-theme="light"]){--plate:#f2bfe9}}
 .hres .hbig div.pto b{color:var(--warn)}
+.bonus{border-bottom:1px solid var(--edge);margin:0 0 18px;padding:0 0 12px}
+.bonus summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:800;font-size:16px;padding:2px 0 6px}
+.bonus summary::-webkit-details-marker{display:none}
+.bonus summary small{display:block;color:var(--muted);font-size:13px;font-weight:600;margin-top:2px}
+.bonus summary b{font-size:19px;white-space:nowrap}
+.bonus .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 10px}
+.bonus .field{min-width:0}
+.bonus .hdet{margin-top:10px}
+.bonus .hdet p{display:flex;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-top:1px dotted var(--line);font-size:14.5px;font-weight:600}
+.bonus .hdet p span:last-child{text-align:right}
+.bonus .hdet p.t{font-weight:900}
+.hist .hyear{font-weight:800;font-size:14px;color:var(--muted);margin:16px 0 6px}
 </style>
 </head>
 <body>
@@ -713,6 +725,15 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
     <p class="hint calnote" id="calNote" hidden></p>
   </section>
   <section class="panel hourspanel" id="histTab" hidden>
+    <details class="bonus" id="bonus"><summary><span>Yearly bonus<small id="bonSub"></small></span><b id="bonTop"></b></summary>
+      <div class="grid2">
+        <div class="field"><label for="bonYr">Year</label><select id="bonYr"></select></div>
+        <div class="field"><label for="bonPct">Bonus %</label><input id="bonPct" type="number" step="0.1" min="0" placeholder="4"></div>
+      </div>
+      <div class="field" id="bonYtdF" hidden><label for="bonYtd" id="bonYtdL"></label><input id="bonYtd" type="number" step="0.01" min="0" placeholder="Optional"></div>
+      <div class="hdet" id="bonOut"></div>
+      <p class="hint" id="bonNote"></p>
+    </details>
     <p class="label">Past pay periods</p>
     <div id="histList"></div>
     <button type="button" class="sicktog" id="histAdd">＋ Add a past pay period</button>
@@ -827,6 +848,8 @@ function calFor(today){
     pastCard:ymd(end)>CARD_END,duesOn:rank===1,mnplOn:rank===2,medOn:rank<3};
 }
 let CAL=null;
+const HIST_FROM="2026-08-28";
+const HIST_MAX=54;
 function fedWH(ftg,fs,credit,step2){let t=TAX[fs]||TAX.mfj;if(step2)t={std:t.std/2,b:t.b.map(x=>x/2)};const x=Math.max(0,ftg*26-t.std);let tax=0,lo=0;for(let i=0;i<RATES.length;i++){const hi=i<t.b.length?t.b[i]:Infinity;if(x>lo)tax+=(Math.min(x,hi)-lo)*RATES[i];lo=hi;}return Math.max(0,tax-(credit||0))/26;}
 let who="mel";
 const DEF=[10,10,10,10,10,0,0,10,10,10,10,10,0,0];
@@ -1517,7 +1540,7 @@ $("reset").onclick=()=>{
 $("defGo").onclick=()=>{
   if(defStage===1){defStage=2;$("defTitle").textContent="Are you sure?";$("defMsg").textContent="You can’t undo this.";$("defGo").textContent="Yes, reset";return;}
   const z=Array(14).fill(0);
-  const keepMine=state[who].myPresets,keepHist=state[who].hist;state[who]={...PEOPLE.mel,name:PEOPLE[who].name,hours:z.slice(),otD:z.slice(),pto:z.slice(),sickD:z.slice(),holD:Array(14).fill(false),dues:true,q160h:""};if(keepMine)state[who].myPresets=keepMine;if(keepHist)state[who].hist=keepHist;
+  const keepMine=state[who].myPresets,keepHist=state[who].hist,keepY=state[who].bonY;state[who]={...PEOPLE.mel,name:PEOPLE[who].name,hours:z.slice(),otD:z.slice(),pto:z.slice(),sickD:z.slice(),holD:Array(14).fill(false),dues:true,q160h:""};if(keepMine)state[who].myPresets=keepMine;if(keepHist)state[who].hist=keepHist;if(keepY)state[who].bonY=keepY;
   if(who==="mel"&&CAL)state.mel.periodId=CAL.id;
   selDay=null; closeDef(); write(); if(who==="mel")stampHolidays(); render();
 };
@@ -1606,7 +1629,7 @@ Object.defineProperty(state,"plan",{enumerable:false,configurable:true,get(){con
 function pendingInfo(){if(!CAL)return null;const st=addD(CAL.start,-14),pay=calFor(st).pay;return dayN(pay)>=dayN(new Date())?{pid:ymd(st),st,pay}:null;}
 function addPastEntry(pid,vals,prevPeriod){const s=state.mel,H=s.hist||(s.hist=[]),[y,m,d]=pid.split("-").map(Number),os=new Date(y,m-1,d);
   const e={pid,pay:ymd(calFor(os).pay)};if(prevPeriod){const st=starts(s);e.qEnd=st.q;if(st.vac!==null)e.vacEnd=st.vac;if(st.sick!==null)e.sickEnd=st.sick;}
-  H.push(e);H.sort((a,b)=>a.pid<b.pid?1:-1);const i=H.indexOf(e);legacyInit(i,vals);const n=H[i];n.fill=true;if(!prevPeriod){delete n.qEnd;delete n.vacEnd;delete n.sickEnd;}s.hist=H.slice(0,26);return n;}
+  H.push(e);H.sort((a,b)=>a.pid<b.pid?1:-1);const i=H.indexOf(e);legacyInit(i,vals);const n=H[i];n.fill=true;if(!prevPeriod){delete n.qEnd;delete n.vacEnd;delete n.sickEnd;}s.hist=H.slice(0,HIST_MAX);return n;}
 function planList(){const out=[];if(!CAL)return out;for(let n=1;n<60;n++){const c=calFor(addD(CAL.start,14*n));if(c.est||c.pastCard)break;out.push(c);}return out;}
 function renderSeg(){
   const base=!!CAL&&(who==="mel"||who==="prev"||who==="plan")&&state.mel.periodId===CAL.id, pi=base?pendingInfo():null, PL=base?planList():[];
@@ -1688,13 +1711,13 @@ $("sickTog").onclick=()=>{const s=state[who];s.showSick=!s.showSick;renderSick()
 function snapPeriod(){
   const s=state.mel; if(!CAL||!s.periodId||s.periodId===CAL.id)return;
   const [y,m,d]=s.periodId.split("-").map(Number), st=starts(s);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   {const av=bxRec(s,"vacBal").a||null,as=bxRec(s,"sickBal").a||null;pr.lv={a:av,v:s.vacBal??"",s:s.sickBal??""};if(as!==av)pr.lv.as=as;}
   {const c0=consStart(s);pr.consW=(String(s.consW??"").trim()===""&&!c0)?"":String(c0);pr.cwf=1;}
   {const w1={};if(boxOff(s,"q160h")===1)w1.q=1;if(boxOff(s,"consW")===1)w1.c=Math.max(0,Math.floor(num(s.consW,0)));if(w1.q||w1.c!=null)pr.w1=w1;else delete pr.w1;}
   pr.q160h=String(st.q); pr.sickE=String(st.sickE); pr.vacBal=st.vac===null?"":String(st.vac); pr.sickBal=st.sick===null?"":String(st.sick);
   const e=histFigures(pr,new Date(y,m-1,d)); e.pid=s.periodId; e.p=pr; e.st=st; e.sig=hrsSig(pr);
-  const H=(s.hist||(s.hist=[])).filter(x=>x.pid!==e.pid); H.unshift(e); s.hist=H.slice(0,26);
+  const H=(s.hist||(s.hist=[])).filter(x=>x.pid!==e.pid); H.unshift(e); s.hist=H.slice(0,HIST_MAX);
 }
 function histFigures(pr,os,live){
   const oc=calFor(os), c=calc(pr,oc), t=a=>r1((a||[]).reduce((x,v)=>x+(+v||0),0)), f2=v=>Math.round(v*100)/100;
@@ -1712,10 +1735,12 @@ function addEnds(){const s=state.mel,h=(s.hist||[])[0];if(!h||h.p)return;if(h.qE
 
 function legacyInit(i,vals,noSave){
   const s=state.mel,h=s.hist[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   delete pr.exempt; Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
   if(i===0&&CAL&&s.periodId===CAL.id&&h.pid===ymd(addD(CAL.start,-14))){const wkd=w=>[5,6].some(j=>((+pr.hours[w*7+j]||0)+(+(pr.otD||[])[w*7+j]||0))>0);if(wkd(0)&&wkd(1))pr.consW=String(Math.max(0,consStart(s)-2));}
   pr.cwf=1;
+  if(!(CAL&&h.pid>=ymd(addD(CAL.start,-14)))){const real=s.hist.filter(x=>x!==h&&x.p&&!x.fill&&+x.p.rate>0),nb=h.p&&+h.p.rate>0?h:(real.find(x=>x.pid<h.pid)||real.filter(x=>x.pid>h.pid).pop());
+    if(nb){pr.rate=nb.p.rate;pr.shift3=nb.p.shift3;}}
   const endE=Math.max(0,(i===0&&CAL&&h.pid===ymd(addD(CAL.start,-14)))?starts(s).sickE:num(s.sickE,0)), sd=parseDateMDY(s.senDate);
   pr.sickE=String(endE);
   if(sd){const div=vacDivisor(yrsBetween(sd,addD(os,13))),wk=w=>r1(wkWorked(Object.assign({},pr,vals),w)/div);
@@ -1757,10 +1782,10 @@ function renderHistAdd(){
   const box=$("histAddBox"),btn=$("histAdd"),s=state.mel; btn.hidden=!CAL; if(!CAL){box.hidden=true;return;}
   if(box.hidden)return;
   const have=new Set((s.hist||[]).map(h=>h.pid)),opts=[];
-  for(let j=1;j<=6;j++){const st=addD(CAL.start,-14*j),id=ymd(st);if(!have.has(id))opts.push(st);}
-  if(!opts.length){box.innerHTML=`<p class="hint">The last 6 pay periods are already in History.</p>`;return;}
+  for(let j=1;j<=26;j++){const st=addD(CAL.start,-14*j),id=ymd(st);if(id>=HIST_FROM&&!have.has(id))opts.push(st);}
+  if(!opts.length){box.innerHTML=`<p class="hint">Every pay period you can add is already in History.</p>`;return;}
   const md=x=>x.toLocaleDateString("en-US",{month:"short",day:"numeric"});
-  box.innerHTML=`<label class="mh" for="histAddSel">Which pay period?</label><select id="histAddSel">${opts.map(o=>`<option value="${ymd(o)}">${md(o)} – ${md(addD(o,13))}</option>`).join("")}</select><div class="hf"></div><div class="hbtns"><button type="button" class="mini" id="histAddSave">Save</button><button type="button" class="mini" id="histAddX">Cancel</button></div>`;
+  box.innerHTML=`<label class="mh" for="histAddSel">Which pay period?</label><select id="histAddSel">${opts.map(o=>`<option value="${ymd(o)}">${md(o)} – ${md(addD(o,13))}, ${addD(o,13).getFullYear()}</option>`).join("")}</select><div class="hf"></div><div class="hbtns"><button type="button" class="mini" id="histAddSave">Save</button><button type="button" class="mini" id="histAddX">Cancel</button></div>`;
   const draw=()=>{const [y,m,d]=$("histAddSel").value.split("-").map(Number);box.querySelector(".hf").innerHTML=hoursGrid(new Date(y,m-1,d),null);wireGrid(box);};
   draw(); $("histAddSel").onchange=draw;
   $("histAddX").onclick=()=>{box.hidden=true;renderHistAdd();};
@@ -1807,14 +1832,54 @@ function saveHistEdit(i,vals,quiet){
   if(!quiet){write(); save(); render();} return held?{dQ:lQ?d0.dQ:0,dV:lV?d0.dV:0,dS:lS?d0.dS:0,held:true}:d0;
 }
 const hwH=h=>h.holW!=null?h.holW:(h.holPay&&h.rate?r1(h.holPay/(h.rate*2)):0);
+const BON_MIN=4;
+let bonYr=null;
+function bonChecks(Y){const out=[],n0=Math.floor((dayN(new Date(Y,0,1))-dayN(ANCHOR))/14)-3;for(let n=n0;n<n0+33;n++){const q=payFor(n);if(q.d.getFullYear()===Y)out.push({pid:ymd(addD(ANCHOR,14*n)),pay:q.d});}return out;}
+function bonPayday(Y){return bonChecks(Y+1).filter(c=>c.pay.getMonth()===1).pop().pay;}
+const bonWork=q=>q.gross-(q.stPay-q.st*q.r);
+function bonFigure(Y){const m=state.mel,by=new Map((m.hist||[]).map(h=>[h.pid,h])),all=bonChecks(Y);let work=0,gross=0,have=0,miss=0,gone=0,nowW=0,now=false;const from=ymd(addD(CAL.start,-14*26));
+  all.forEach(c=>{if(c.pid>CAL.id)return;
+    if(c.pid===CAL.id){if(m.periodId===CAL.id&&+m.rate>0){const q=calc(m);if(q.gross>0){now=true;nowW=bonWork(q);work+=nowW;gross+=q.gross;}}return;}
+    const h=by.get(c.pid);if(!h||!h.p||!isFinite(h.gross)||(h.fill&&!(h.gross>0))||!(+h.rate>0)){miss++;if(c.pid<HIST_FROM||c.pid<from)gone++;return;}
+    have++;work+=h.gross-(h.stPay-h.reg*h.rate);gross+=h.gross;});
+  return {all:all.length,have,miss,gone,now,nowW,work,gross,done:all[all.length-1].pid<CAL.id};}
+function renderBonus(){const m=state.mel,box=$("bonus");box.hidden=!CAL;if(!CAL)return;
+  const today=dayN(new Date()),cy=CAL.pay.getFullYear(),ys=new Set((m.hist||[]).map(h=>+h.pay.slice(0,4)).concat(cy));
+  if(dayN(bonPayday(cy-1))>=today)ys.add(cy-1);
+  const Ys=[...ys].filter(y=>y<=cy).sort((a,b)=>b-a);
+  if(!Ys.includes(bonYr))bonYr=Ys.slice().reverse().find(y=>dayN(bonPayday(y))>=today)||cy;
+  const html=Ys.map(y=>`<option value="${y}">${y}</option>`).join("");if($("bonYr").innerHTML!==html)$("bonYr").innerHTML=html;$("bonYr").value=bonYr;
+  if(document.activeElement!==$("bonPct"))$("bonPct").value=m.bonPct??"";
+  const pct=String(m.bonPct??"").trim()===""?BON_MIN:Math.max(0,num(m.bonPct,0)),F=bonFigure(bonYr),pd=bonPayday(bonYr);
+  const ask=F.done&&F.miss>0,ytd=ask?Math.max(0,num((m.bonY||{})[bonYr],0)):0;
+  $("bonYtdF").hidden=!ask;$("bonYtdL").textContent=`Year-to-date gross on your last ${bonYr} stub ($)`;
+  if(document.activeElement!==$("bonYtd"))$("bonYtd").value=(m.bonY||{})[bonYr]??"";
+  const row=(a,b,cl)=>`<p${cl?` class="${cl}"`:""}><span>${a}</span><span>${b}</span></p>`,B=v=>v*pct/100,any=ytd>0||F.gross>0,b=B(ytd||F.work);
+  const home=b*(1-0.22-0.0765-PFML_F-PFML_M-LTC);
+  $("bonTop").textContent=any?money(b):"–";
+  $("bonSub").textContent=`For ${bonYr}, before tax. Paid ${MON[pd.getMonth()]} ${pd.getDate()}, ${pd.getFullYear()}`;
+  $("bonOut").innerHTML=(ytd?row("Year-to-date gross",money(ytd))+row(`Most it should be (${pct}%)`,money(b),"t"):ask&&!F.have?"":
+    row("Checks counted",`${F.have+(F.now?1:0)} of ${F.all}${F.now?", with this one so far":""}`)+row("Pay for hours worked",money(F.work))+row(F.done&&!F.miss?`Bonus (${pct}%)`:`Bonus so far (${pct}%)`,money(b),"t"))+
+    (any?row("After tax, about",money(home)):"")+
+    (!ytd&&F.gross-F.work>0.005?row("If time off and holidays count too",money(B(F.gross))):"")+
+    (!F.done&&!F.miss&&F.have>=2?row("On pace for the full year",money(B((F.work-F.nowW)/F.have*F.all))):"");
+  const k=F.miss,one=k===1,low=`${k} check${one?"":"s"} from ${bonYr} ${one?"isn’t":"aren’t"} in History, so this is low`,add=F.gone?"":`Add ${one?"it":"them"} below`;
+  $("bonNote").textContent=(ytd?"This runs high: year-to-date gross still has your time off and last year’s bonus in it. ":ask&&!F.have?`No checks from ${bonYr} are in History. Your year-to-date gross gets you close. `:ask?`${low}. ${add?add+", or put":"Put"} in your year-to-date gross to get closer. `:k?`${low}. ${add?add+". ":""}`:"")+
+    "Pays 4% to 6% of your pay for hours worked, OT included. Vacation, sick and holiday pay are left out.";}
+$("bonYr").addEventListener("change",()=>{bonYr=+$("bonYr").value;renderBonus();});
+$("bonPct").addEventListener("input",e=>{e.stopPropagation();const v=$("bonPct").value;if(v==="")delete state.mel.bonPct;else state.mel.bonPct=v;save();renderBonus();},true);
+$("bonYtd").addEventListener("input",e=>{e.stopPropagation();const m=state.mel,v=$("bonYtd").value,o=m.bonY||(m.bonY={});if(v==="")delete o[bonYr];else o[bonYr]=v;save();renderBonus();},true);
 function renderHist(){
   {const pi=CAL&&pendingInfo(),m=state.mel;if(pi&&who!=="prev"&&m.periodId===CAL.id){const h=(m.hist||[]).find(x=>x.pid===pi.pid);
     if(h&&h.p){PAY_KEYS.forEach(k=>{h.p[k]=m[k];});try{Object.assign(h,histFigures(h.p,pi.st));}catch(e){}}}}
+  renderBonus();
   const L=state.mel.hist||[], el=$("histList"); el.textContent="";
   if(!L.length){el.innerHTML=`<p class="hint">Nothing yet. Each pay period lands here when the next one starts.</p>`;return;}
   const box=document.createElement("div"); box.className="hist";
   const md=x=>x.toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  const manyY=new Set(L.map(h=>h.pay.slice(0,4))).size>1; let lastY=null;
   L.forEach((h,i)=>{const [y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d),[py,pm,pd]=h.pay.split("-").map(Number);
+    if(manyY&&py!==lastY){lastY=py;const q=document.createElement("p");q.className="hyear";q.textContent=`Paid in ${py}`;box.appendChild(q);}
     if(h.p&&(h.vacEarned===undefined||h.reg===undefined||!isFinite(h.net))){const f=histFigures(h.p,os);for(const k in f)if(h[k]===undefined||(k==="net"&&!isFinite(h.net))||["reg","ot","dt","vac","sick","stPay","otPay","dtPay","gross","fed","fica","other"].includes(k)&&!isFinite(h[k]))h[k]=f[k];}
     const row=(a,b,cl)=>`<p${cl?` class="${cl}"`:""}><span>${a}</span><span>${b}</span></p>`;
     const dt=document.createElement("details"); if(h._open)dt.open=true;
@@ -1850,7 +1915,7 @@ function renderHist(){
     });
     box.appendChild(dt);});
   el.appendChild(box);
-  el.insertAdjacentHTML("beforeend",`<p class="hint">Estimates from the hours you entered. Kept on this phone for up to a year.</p>`);
+  el.insertAdjacentHTML("beforeend",`<p class="hint">Estimates from the hours you entered. Kept on this phone for up to two years.</p>`);
 }
 function rollLeave(){
   const s=state.mel; if(!CAL||!s.periodId||s.periodId===CAL.id)return;
@@ -2089,11 +2154,12 @@ function tick(){const t=new Date(),c=calFor(t);const changed=!CAL||c.todayYmd!==
 setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
-const NOTES_VERSION=56;
+const NOTES_VERSION=57;
 const NOTES=[
-  'New: “W-4 exempt on this check” under Deductions shows your check with no federal income tax taken out. It’s for one check and turns itself off next pay period',
-  'Anniversary: sick earned now starts over the same way on every screen',
-  'The 10¢ cost-of-living raise started with the Dec 24 check. Add it to your hourly rate if you haven’t'
+  'New: Yearly bonus, at the top of History. It adds up your pay for hours worked on every check of the year',
+  'History now keeps two years of checks, and you can add ones you missed from the past year',
+  'For a full 2027 bonus number, keep your hours right starting with the check paid Jan 7',
+  '“W-4 exempt on this check” under Deductions shows one check with no federal income tax taken out'
 ];
 function showNotes(){if(!ack){$("ackBox").hidden=false;try{$("ackOk").focus();}catch(e){}return;}if(seen<NOTES_VERSION){$("wnList").innerHTML=NOTES.map(n=>`<li>${n}</li>`).join("");$("whatsnew").hidden=false;try{$("wnOk").focus();}catch(e){}}}
 function closeNotes(){seen=NOTES_VERSION;$("whatsnew").hidden=true;save();}

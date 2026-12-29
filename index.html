@@ -548,6 +548,15 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
 .bonus .hdet p{display:flex;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-top:1px dotted var(--line);font-size:14.5px;font-weight:600}
 .bonus .hdet p span:last-child{text-align:right}
 .bonus .hdet p.t{font-weight:900}
+.raisemsg{border:1px solid var(--edge);border-left:4px solid var(--accent);border-radius:8px;padding:10px 12px;margin:0 0 14px;font-size:14.5px;line-height:1.45;font-weight:600}
+.raisemsg[hidden]{display:none}
+.raisemsg .rbtns{display:flex;gap:10px;margin-top:8px}
+.raisemsg .mini{margin-left:0}
+.raisebox[hidden]{display:none}
+.raisebox .hint{margin:0 0 8px}
+.raisebox #raiseNote .mini{margin-left:8px;padding:3px 10px}
+.raisebox .field{max-width:260px;margin-bottom:10px}
+.hist .hrates{display:flex;gap:12px}
 .hist .hrate{margin:10px 0 4px;max-width:180px}
 .hist .hfix{display:block;margin:6px 0}
 .hist .hyear{font-weight:800;font-size:14px;color:var(--muted);margin:16px 0 6px}
@@ -586,6 +595,15 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
       <div class="row">
         <div class="field"><label for="rate">Hourly rate ($)</label><input id="rate" type="number" step="0.01"></div>
         <p class="hint" id="rateNote" style="grid-column:1/-1;margin:0" hidden></p>
+        <div id="raiseBox" class="raisebox" style="grid-column:1/-1" hidden>
+          <p class="hint" id="raiseNote"></p>
+          <details class="more" id="raiseSet"><summary>Raise settings</summary>
+            <label class="check"><input type="checkbox" id="rzOn"> <span>Add my raises for me</span></label>
+            <label class="check" id="rzTopRow"><input type="checkbox" id="rzTop"> <span>I’m at top rate (no 50¢ steps)</span></label>
+            <div class="field" id="rzXRow"><label for="rzX">Lead or shift pay in your rate ($ per hour)</label><input id="rzX" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0"></div>
+            <p class="hint">50¢ steps come every 6 months from your seniority date, until top rate. A percent raise leaves out lead and shift pay. Cost-of-living raises arrive in an app update. Check your stub after each raise.</p>
+          </details>
+        </div>
         <div class="field"><label for="k401">401(k) pre-tax %</label><input id="k401" type="number" step="0.5"></div>
         <div class="field"><label for="k401r">401(k) Roth %</label><input id="k401r" type="number" step="0.5" min="0" placeholder="0"></div>
         <div class="field"><label for="k401a">401(k) after-tax %</label><input id="k401a" type="number" step="0.5" min="0" placeholder="0"></div>
@@ -620,6 +638,7 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
         <p class="hint" id="xMsg"></p>
       </div>
       </details>
+      <div class="raisemsg" id="raiseMsg" role="status" hidden></div>
 
       <div class="period" id="period" hidden></div>
       <div class="wkhead"><p class="label">Week 1</p><span id="wk1t" class="wkt" hidden></span><button id="clearH" class="mini" type="button">Clear hours</button></div>
@@ -924,6 +943,7 @@ function dayPay(i,h,p,hol,sh3,o){
   return d;
 }
 
+const c2=v=>Math.round((v+1e-9)*100)/100;
 function calc(p,calOv,forceCut){
   const cal=calOv!==undefined?calOv:(p===state.mel)?CAL:(who==="prev"&&p===state.prev)?PCAL:(who==="plan"&&p===state.plan)?PLCAL:null;
   let st=0,pto=0,ot=0,dt=0,holH=0,holW=0,worked=0;
@@ -931,13 +951,14 @@ function calc(p,calOv,forceCut){
   let cum=p.q160h!==undefined?starts(p).q:(p.q160?160:0); const q0=cum; const days=[], qWk=[]; let qReset=false, qAt=0;
   let cons=consStart(p); const wkndDbl=[false,false];
   [0,7].forEach((w,j)=>{const worked=[5,6].some(i=>((+p.hours[w+i]||0)+(+(p.otD||[])[w+i]||0))>0);wkndDbl[j]=worked&&cons>=3;cons=worked?cons+1:0;});
-  const consEnd=cons;
+  const consEnd=cons, wkS=[0,1].map(()=>({st:0,pto:0,ot:0,dt:0,holH:0,holW:0}));
   for(const w of [0,7]) for(const i of ORDER){
     const k=w+i, d=dayPay(i,+p.hours[k]||0,P[k],H[k],!!p.shift3,+(p.otD||[])[k]||0);
     if(i>4&&wkndDbl[w/7]){d.dt+=d.ot;d.ot=0;}
     if(cal&&cal.qOff!==null&&!qReset&&w+ORDER.indexOf(i)>cal.qOff){qAt=cum;cum=0;qReset=true;}
     const keep=Math.min(d.ot,Math.max(0,160-cum)); d.dt+=d.ot-keep; d.ot=keep; cum+=d.ot+d.dt+d.holW;
     days[k]=d; st+=d.st;pto+=d.pto;ot+=d.ot;dt+=d.dt;holH+=d.holH;holW+=d.holW;worked+=d.worked;
+    {const W=wkS[w/7];W.st+=d.st;W.pto+=d.pto;W.ot+=d.ot;W.dt+=d.dt;W.holH+=d.holH;W.holW+=d.holW;}
     if(i===ORDER[6])qWk[w/7]=cum;
   }
   const qEnd=cum;
@@ -948,8 +969,11 @@ function calc(p,calOv,forceCut){
   let vacCut=0,sickCut=0,vacShort=0,sickShort=0,vacAvail=null,sickAvail=null;
   {let L=null;try{L=(p===state.mel||p===state.tif)?leaveLedger(p):cal?leaveLedger(p,cal.id):null;}catch(e){}
     if(L){vacShort=L.cutV;sickShort=L.cutS;vacAvail=L.availV;sickAvail=L.availS;if(forceCut!==undefined?forceCut:!!state.mel.ptoCut){vacCut=vacShort;sickCut=sickShort;}}}
-  const stPay=(st+pto-vacCut-sickCut+leave+holH)*r, otPay=ot*r*1.5, dtPay=dt*r*2;
-  const holPay=holW*r*2;
+  const dn1=+p.dn1||0, up2=+p.up2||0, split=!!(dn1||up2), rw1=split?c2(r-dn1):r, rw2=split?c2(r+up2):r;
+  let stPay=(st+pto-vacCut-sickCut+leave+holH)*r, otPay=ot*r*1.5, dtPay=dt*r*2, holPay=holW*r*2, stW=st*r;
+  if(split){const A=wkS[0],B=wkS[1],t2=a=>(a||[]).slice(7).reduce((x,v)=>x+(+v||0),0),v2=Math.min(vacCut,t2(p.pto)),s2=Math.min(sickCut,t2(p.sickD));
+    stPay=(st+pto+holH-B.st-B.pto-B.holH-(vacCut-v2)-(sickCut-s2)+leave)*rw1+(B.st+B.pto+B.holH-v2-s2)*rw2;
+    otPay=(A.ot*rw1+B.ot*rw2)*1.5; dtPay=(A.dt*rw1+B.dt*rw2)*2; holPay=((holW-B.holW)*rw1+B.holW*rw2)*2; stW=A.st*rw1+B.st*rw2;}
   const gross=stPay+otPay+dtPay+holPay;
   const k=stPay*(+p.k401||0)/100;
   const kR=stPay*Math.max(0,num(p.k401r,0))/100;
@@ -972,7 +996,7 @@ function calc(p,calOv,forceCut){
   const dues=cal?((cal.duesOn?duesM:0)+(cal.mnplOn?mnplM:0)):(p.dues?duesM+mnplM:0);
   const loan=+p.loan||0;
   const net=gross-med-k-fed-fica-pfml-ltc-lni-dues-loan-oPost-espp-kR-kA;
-  return {vacCut,sickCut,vacShort,sickShort,vacAvail,sickAvail,kR,kA,cal,qReset,qAt,qWk,wkndDbl,consEnd,espp,esppPct,days,q0,qEnd,oPre,oPost,credit,st,pto,ot,dt,leave,holH,holW,holPay,worked,r,stPay,otPay,dtPay,gross,k,ftg,fedBase,fedSkip,fed,med,ytd,ytdOld,room,ss,mc,mcAdd,fica,pfml,ltc,lni,duesM,mnplM,dues,loan,net};
+  return {vacCut,sickCut,vacShort,sickShort,vacAvail,sickAvail,kR,kA,cal,qReset,qAt,qWk,wkndDbl,consEnd,espp,esppPct,days,q0,qEnd,oPre,oPost,credit,st,pto,ot,dt,leave,holH,holW,holPay,worked,r,rw1,rw2,split,stW,stPay,otPay,dtPay,gross,k,ftg,fedBase,fedSkip,fed,med,ytd,ytdOld,room,ss,mc,mcAdd,fica,pfml,ltc,lni,duesM,mnplM,dues,loan,net};
 }
 
 function read(){
@@ -1026,7 +1050,7 @@ function write(){
   {const fm=/^(p|sk|lw|mx|bv|ml)(\d+)$/.exec((document.activeElement&&document.activeElement.id)||"");ptoEdit=fm?{k:+fm[2],reg:Math.max(0,+$("h"+fm[2]).value||0),id:fm[0]}:null;}
 }
 function dayText(k,s){
-  const hol=!!(s.holD||[])[k], d=calc(s).days[k], r=+s.rate||0, q=1.5;
+  const hol=!!(s.holD||[])[k], C=calc(s), d=C.days[k], r=k<7?C.rw1:C.rw2, q=1.5;
   const parts=[];
   if(d.holH)parts.push(`8 holiday at 1×`);
   if(d.pto)parts.push(`${d.pto} PTO at 1×`);
@@ -1119,7 +1143,7 @@ function renderHours(s){
   const tr=(id,raw,val)=>{const el=$(id);el.classList.toggle("bad",!!raw&&val===null);el.textContent=raw?(val===null?"Type it like 746 or 1637":fmt12(val)):"";};
   tr("hsSR",s.hsS,S0); tr("hsER",s.hsE,E0); tr("hInR",s.hIn,I0); tr("hOutR",s.hOut,O0);
   $("shiftSum").textContent=(S0!==null&&E0!==null)?`Shift ${fmt12(S0)} – ${fmt12(E0)} · ${L}-min lunch`:"Shift · set your start and end";
-  const h=hoursCalc(s), el=$("hRes"), r=+s.rate||0;
+  const h=hoursCalc(s), el=$("hRes"), r=(q=>h&&h.k>=7?q.rw2:q.rw1)(calc(s));
   $("hAdd").textContent=`Put on ${dayLabel(s.hDay??0)}`;{const sel=$("hDay");$("hPrev").disabled=sel.selectedIndex<=0;$("hNext").disabled=sel.selectedIndex>=sel.options.length-1;}
   if(!h){el.innerHTML=`<p class="hint">Enter your clock-in and clock-out times.</p>`;$("hAdd").disabled=true;return;}
   $("hAdd").disabled=false;
@@ -1353,8 +1377,10 @@ function render(){noteStartE();renderQEnd();
   }
   if(who==="prev"&&PCAL)DEF.forEach((_,k)=>{if(HOLIDAYS.has(PCAL.dates[k]))s.holD[k]=true;});
   if(who==="prev")prevSync();
-  if(who==="plan"&&PLCAL){DEF.forEach((_,k)=>{if(HOLIDAYS.has(PLCAL.dates[k]))s.holD[k]=true;});PAY_KEYS.forEach(k=>{s[k]=state.mel[k];});}
+  if(who==="plan"&&PLCAL){DEF.forEach((_,k)=>{if(HOLIDAYS.has(PLCAL.dates[k]))s.holD[k]=true;});PAY_KEYS.forEach(k=>{s[k]=state.mel[k];});
+    {const pr=planRate(PLCAL);s.rate=pr.rate;if(pr.up2)s.up2=pr.up2;else delete s.up2;delete s.dn1;$("rate").value=s.rate??"";}}
   ["q160h","vacBal","sickBal","sickE","consW"].forEach(id=>{const el=$(id),ro=who==="prev";el.readOnly=ro;el.classList.toggle("ro",ro);if(ro)el.value=s[id]??"";});
+  renderRaise();
   const c=calc(s);
   {const qa=$("qAfter"),on=who==="mel"&&!!CAL&&(s.periodId||CAL.id)===CAL.id;qa.hidden=!on;if(on){const wi=weekIdx(),v=+c.qWk[wi].toFixed(1),pe=+c.qEnd.toFixed(1);
     qa.innerHTML=`<span>Quarter OT at end of pay period<small>${pe>=160?"Past 160: extra OT pays 2×":`${+(160-pe).toFixed(1)} hrs to go until 160`}${wi===0?` · after this week: ${v}`:""}${c.qReset?" · new quarter started this period":""}</small></span><b>${pe} hrs</b>`;}}
@@ -1386,14 +1412,15 @@ function render(){noteStartE();renderQEnd();
   $("kGross").textContent=(noRate||empty)?"—":money(c.gross);
   $("kMonth").textContent=(noRate||empty)?"—":money(c.net*2-c.fedSkip);
   $("kYear").textContent=(noRate||empty)?"—":money(c.net*26-c.fedSkip*25);
+  const rx=k=>c.split?`$${(c.rw1*k).toFixed(2)} / $${(c.rw2*k).toFixed(2)}`:`$${(c.r*k).toFixed(2)}`;
   $("earn").innerHTML=
-    row("Straight time",`${(c.st).toFixed(1)} hrs worked${(()=>{const v=sum(s.pto||[]),k=sum(s.sickD||[]);const b=r1([...Array(14).keys()].reduce((t,k)=>t+bvPaid(s,k),0));return (v-c.vacCut>0?` + ${r1(v-c.vacCut)} vacation`:"")+(k-c.sickCut>0?` + ${r1(k-c.sickCut)} sick`:"")+(b>0?` + ${b} bereavement`:"");})()}${c.leave?` + ${c.leave} leave`:""}${c.holH?` + ${c.holH} holiday`:""} × $${c.r.toFixed(2)}`,money(c.stPay))+
-    row("Overtime 1.5×",`${c.ot.toFixed(1)} hrs × $${(c.r*1.5).toFixed(2)}${c.qReset?` · old quarter ${c.q0} → ${+c.qAt.toFixed(1)} hrs, new quarter ${+c.qEnd.toFixed(1)} hrs`:(c.q0||c.qEnd>=160?` · quarter OT ${c.q0} → ${+c.qEnd.toFixed(1)} hrs${c.qEnd>=160?" (past 160: extra OT at 2×)":""}`:"")}`,money(c.otPay))+
+    row("Straight time",`${(c.st).toFixed(1)} hrs worked${(()=>{const v=sum(s.pto||[]),k=sum(s.sickD||[]);const b=r1([...Array(14).keys()].reduce((t,k)=>t+bvPaid(s,k),0));return (v-c.vacCut>0?` + ${r1(v-c.vacCut)} vacation`:"")+(k-c.sickCut>0?` + ${r1(k-c.sickCut)} sick`:"")+(b>0?` + ${b} bereavement`:"");})()}${c.leave?` + ${c.leave} leave`:""}${c.holH?` + ${c.holH} holiday`:""} × ${rx(1)}`,money(c.stPay))+
+    row("Overtime 1.5×",`${c.ot.toFixed(1)} hrs × ${rx(1.5)}${c.qReset?` · old quarter ${c.q0} → ${+c.qAt.toFixed(1)} hrs, new quarter ${+c.qEnd.toFixed(1)} hrs`:(c.q0||c.qEnd>=160?` · quarter OT ${c.q0} → ${+c.qEnd.toFixed(1)} hrs${c.qEnd>=160?" (past 160: extra OT at 2×)":""}`:"")}`,money(c.otPay))+
     (c.vacCut?row("Vacation not paid",`${c.vacCut} hrs · you only have ${r1(c.vacAvail)}`,money(0)):"")+
     (c.sickCut?row("Sick not paid",`${c.sickCut} hrs · you only have ${r1(c.sickAvail)}`,money(0)):"")+
     ((m=>m?row("Military leave",`${m} hrs · not on this check. Paid later through the military focal${who==="tif"?"":" (up to 80 hrs a year)"}`,money(0)):"")(sum(s.mlD||[])))+
-    row("Double time 2×",`${c.dt.toFixed(1)} hrs × $${(c.r*2).toFixed(2)}${c.wkndDbl.some(Boolean)?" · 4th+ weekend in a row: all 2×":""}`,money(c.dtPay))+
-    (c.holW?row("Holiday worked 2×",`${+c.holW.toFixed(2)} hrs × $${(c.r*2).toFixed(2)}`,money(c.holPay)):"")+
+    row("Double time 2×",`${c.dt.toFixed(1)} hrs × ${rx(2)}${c.wkndDbl.some(Boolean)?" · 4th+ weekend in a row: all 2×":""}`,money(c.dtPay))+
+    (c.holW?row("Holiday worked 2×",`${+c.holW.toFixed(2)} hrs × ${rx(2)}`,money(c.holPay)):"")+
     `<tr class="tot"><td>Gross pay</td><td class="n">${money(c.gross)}</td></tr>`;
   $("ded").innerHTML=
     row("Federal income tax",s.exempt?`W-4 exempt · ${money(c.fedSkip)} not taken out. Set it aside for tax time`:`${FSN[s.fs]||FSN.mfj} · ${money(c.fedBase)} base + ${money(+s.extra||0)} W-4 extra${c.credit?` · after ${money(c.credit)}/yr dependents credit`:""}`,money(c.fed))+
@@ -1657,11 +1684,79 @@ const hrsSig=q=>{const a=[q.hours||[],q.otD||[],q.pto||[],q.sickD||[],(q.holD||[
 function lastRate(pid){const m=state.mel;return m.rk&&m.rk.pid===pid&&+m.rk.r>0?m.rk.r:m.rate;}
 function keepRate(old){const m=state.mel,pi=pendingInfo();if(!pi||!(+old>0)||m.periodId!==CAL.id)return;if(m.rk&&m.rk.pid===pi.pid)return;
   if((m.hist||[]).some(h=>h.pid===pi.pid&&h.p))m.rk={pid:pi.pid,r:String(old)};}
+const COLA_UP={"2027-03-12":null,"2027-06-04":null,"2027-09-10":null,"2027-12-03":null,"2028-03-10":null,"2028-06-16":null};
+const PCT_UP={"2027-09-10":7};
+const STEP_UP=0.5, STEP_N=12;
+const dOf=t=>{const [y,mo,d]=t.split("-").map(Number);return new Date(y,mo-1,d);};
+function stepDays(sen){const out=[];for(let k=1;k<=STEP_N;k++){const mt=sen.getMonth()+6*k,y=sen.getFullYear()+Math.floor(mt/12),mo=mt%12,a=new Date(y,mo,Math.min(sen.getDate(),new Date(y,mo+1,0).getDate()));
+  out.push({d:ymd(addD(a,-(((a.getDay()+2)%7)||7))),n:k});}return out;}
+function raiseEvents(m,after,upto){const z=m.rz||{},ev=[];if(z.off)return ev;
+  Object.keys(COLA_UP).forEach(d=>{if(COLA_UP[d]>0&&d>after&&d<=upto)ev.push({d,k:"cola",o:0,c:COLA_UP[d]});});
+  Object.keys(PCT_UP).forEach(d=>{if(d>after&&d<=upto)ev.push({d,k:"pct",o:1,p:PCT_UP[d]});});
+  const sen=parseDateMDY(m.senDate);if(sen&&!z.top)stepDays(sen).forEach(t=>{if(t.d>after&&t.d<=upto)ev.push({d:t.d,k:t.n<STEP_N?"step":"top",o:2});});
+  return ev.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.o-b.o);}
+const raiseX=(m,r)=>Math.min(r,Math.max(0,num((m.rz||{}).x,0)));
+function raiseBump(r,e,x){return e.k==="pct"?c2(c2((r-x)*(1+e.p/100))+x):e.k==="cola"?c2(r+e.c):e.k==="step"?c2(r+STEP_UP):r;}
+const raiseLbl=e=>e.k==="step"?"50¢ step":e.k==="pct"?`${e.p}% raise`:e.k==="cola"?`${Math.round(e.c*100)}¢ cost-of-living raise`:"top rate";
+function raiseInit(){const m=state.mel;if(!CAL)return;const z=m.rz||(m.rz={});if(z.thru)return;
+  z.thru=ymd(m.periodId&&m.periodId<CAL.id?addD(dOf(m.periodId),13):CAL.end);}
+function raiseRoll(oldPid){const m=state.mel;if(!CAL)return;raiseInit();const z=m.rz,s0=CAL.id,end=ymd(CAL.end);
+  const snap=(m.hist||[]).find(h=>h.pid===oldPid&&h.p),was=snap?snap.p.rate:null;
+  let r=+m.rate||0,up=0;const had=r>0;if(m.up2)r=c2(r+m.up2);delete m.up2;delete m.dn1;delete z.last;
+  const r0=r,x=raiseX(m,r),log=[],pP=ymd(addD(CAL.start,-14));let rP=r,upP=0;
+  if(had)raiseEvents(m,z.thru,end).forEach(e=>{const o={d:e.d,k:e.k};if(e.p)o.p=e.p;if(e.c)o.c=e.c;
+    if(e.k==="top"){log.push(o);return;}
+    if(e.d<=s0){const n=raiseBump(r,e,x);o.a=c2(n-r);r=n;if(e.d<=pP)rP=r;else if(e.d<s0)upP=c2(r-rP);}else{const n=raiseBump(c2(r+up),e,x);o.a=c2(n-r-up);o.w=2;up=c2(n-r);}
+    log.push(o);});
+  if(end>z.thru)z.thru=end;
+  if(had){if(r!==+m.rate)m.rate=String(r);if(up)m.up2=up;if(log.length)z.last={pid:s0,from:r0,ev:log};
+    if(oldPid===pP){if(was!=null&&+was>0&&+was!==+m.rate)m.rk={pid:oldPid,r:String(was),auto:m.rate};}
+    else if(rP!==+m.rate||upP){m.rk={pid:pP,r:String(rP),auto:m.rate};if(upP)m.rk.up2=upP;}}
+  if(who==="mel")$("rate").value=m.rate??"";
+  raiseDay(true);}
+function raiseDay(rolling){const m=state.mel;if(!CAL||(!rolling&&m.periodId!==CAL.id)||!m.up2||dayN(dOf(CAL.todayYmd))<dayN(CAL.start)+7)return false;
+  {const pp=ymd(addD(CAL.start,-14)),nw=String(c2((+m.rate||0)+m.up2));if(m.rk&&m.rk.pid===pp){if(m.rk.auto!=null)m.rk.auto=nw;}else if(+m.rate>0)m.rk={pid:pp,r:String(m.rate),auto:nw};}
+  m.rate=String(c2((+m.rate||0)+m.up2));m.dn1=m.up2;delete m.up2;if(who==="mel")$("rate").value=m.rate;return true;}
+function planRate(c){const m=state.mel;let r=c2((+m.rate||0)+(+m.up2||0)),up=0;const names=[];if(!(r>0)||!CAL)return {rate:m.rate,names};
+  const x=raiseX(m,r);raiseEvents(m,(m.rz||{}).thru||ymd(CAL.end),ymd(c.end)).forEach(e=>{if(e.k==="top")return;names.push(`${raiseLbl(e)} (${fmtD(dOf(e.d))})`);
+    if(e.d<=c.id)r=raiseBump(r,e,x);else up=c2(raiseBump(c2(r+up),e,x)-r);});
+  return {rate:String(r),up2:up||0,names};}
+function raiseUndo(){const m=state.mel,L=(m.rz||{}).last;if(who!=="mel"||!CAL||!L||L.pid!==CAL.id||L.undone)return;read();
+  let r=+m.rate||0;if(m.dn1)r=c2(r-m.dn1);delete m.dn1;delete m.up2;
+  r=c2(r-L.ev.filter(e=>!e.w&&e.a).reduce((t,e)=>t+e.a,0));if(r>0)m.rate=String(r);L.undone=1;delete L.ok;$("rate").value=m.rate;save();render();}
+let raiseHtml=["",""];
+function renderRaise(){const box=$("raiseBox"),msg=$("raiseMsg"),m=state.mel,put=(i,el,h)=>{if(raiseHtml[i]!==h){raiseHtml[i]=h;el.innerHTML=h;}el.hidden=!h;};
+  box.hidden=!(who==="mel"&&CAL);
+  if(who==="tif"||!CAL){put(1,msg,"");return;}
+  raiseInit();const z=m.rz,fd=t=>fmtD(dOf(t)),L=z.last&&z.last.pid===CAL.id&&m.periodId===CAL.id?z.last:null,list=a=>a.map(raiseLbl).join(" and ");
+  if(who==="prev"){const P=state.prev,c=P&&(P.dn1||P.up2)?calc(P,PCAL):null;put(1,msg,c?`A raise started in week 2 of this check. Week 1 is at ${money(c.rw1)} and week 2 at ${money(c.rw2)}.`:"");return;}
+  if(who==="plan"){const pr=PLCAL?planRate(PLCAL):{names:[]};put(1,msg,pr.names.length?`Figured with the raises on the way: ${pr.names.join(", ")}.${pr.up2?` Week 2 is at ${money(c2(+pr.rate+pr.up2))}.`:""}`:"");return;}
+  $("rzOn").checked=!z.off;$("rzTop").checked=!!z.top;$("rzTopRow").hidden=!!z.off;$("rzXRow").hidden=!!z.off;if(document.activeElement!==$("rzX"))$("rzX").value=z.x??"";
+  const A=L?L.ev.filter(e=>e.a&&!e.w):[],B=L?L.ev.filter(e=>e.a&&e.w):[],T=L?L.ev.filter(e=>e.k==="top"):[],live=L&&!L.undone&&(A.length||B.length);
+  const nx=+m.rate>0?raiseEvents(m,z.thru,"9999-12-31")[0]:null,bits=[];
+  if(live)bits.push(`${list(A.concat(B))} ${B.length&&m.up2?"starts":"added"} ${fd((B[0]||A[0]).d)}. <button type="button" class="mini" data-a="undo">Undo</button>`);
+  else if(L&&L.undone)bits.push("Raise removed.");
+  bits.push(z.off?"Raises are off, so type them in yourself.":nx?(nx.k==="top"?`Top rate starts ${fd(nx.d)}. Type in your new rate then.`:`Next raise: ${fd(nx.d)}, ${raiseLbl(nx)}. The app adds it for you.`):(!z.top&&!parseDateMDY(m.senDate)?"Add your seniority date on the PTO tab to get your 50¢ steps added.":""));
+  put(0,$("raiseNote"),bits.filter(Boolean).join("<br>"));
+  let h="";
+  if(L&&!L.ok){const t=[];
+    if(L.undone)t.push("Raise removed. If you’re at top rate already, tick that under Raise settings in Your setup.");
+    else{if(A.length)t.push(`Raise added ${fd(A[0].d)}: ${list(A)}. Your rate went from ${money(L.from)} to ${money(c2(L.from+A.reduce((x,e)=>x+e.a,0)))}.`);
+      if(B.length)t.push(m.up2?`Raise coming ${fd(B[0].d)}: ${list(B)}, to ${money(c2(+m.rate+m.up2))}. Week 2 of this check already uses it.`:`Raise added ${fd(B[0].d)}: ${list(B)}. Your rate is now ${money(+m.rate)}. Week 1 of this check stays at ${money(c2(+m.rate-(+m.dn1||0)))}.`);
+      if(T.length)t.push(`You reach top rate on ${fd(T[0].d)}. Type in your new rate then. The app can’t work that one out.`);}
+    if(t.length)h=`${t.join(" ")}<div class="rbtns"><button type="button" class="mini" data-a="ok">OK</button>${live?'<button type="button" class="mini" data-a="undo">Undo</button>':""}</div>`;}
+  put(1,msg,h);}
+{const act=e=>{const b=e.target.closest("button[data-a]");if(!b)return;const L=(state.mel.rz||{}).last;if(b.dataset.a==="undo")raiseUndo();else if(L){L.ok=1;save();render();}};
+  $("raiseMsg").addEventListener("click",act);$("raiseNote").addEventListener("click",act);
+  const zz=()=>state.mel.rz||(state.mel.rz={});
+  $("rzOn").addEventListener("input",e=>{e.stopPropagation();if($("rzOn").checked)delete zz().off;else zz().off=1;save();render();},true);
+  $("rzTop").addEventListener("input",e=>{e.stopPropagation();if($("rzTop").checked)zz().top=1;else delete zz().top;save();render();},true);
+  $("rzX").addEventListener("input",e=>{e.stopPropagation();const v=$("rzX").value;if(+v>0)zz().x=v;else delete zz().x;save();render();},true);}
 let rate0=null;
 $("rate").addEventListener("focus",()=>{rate0=who==="mel"?String(state.mel.rate??""):null;});
 $("rate").addEventListener("blur",()=>{rate0=null;});
 $("rate").addEventListener("input",()=>{if(who==="mel")keepRate(rate0!==null?rate0:state.mel.rate);},true);
-function renderRateNote(){const el=$("rateNote"),m=state.mel,pi=who==="mel"&&CAL?pendingInfo():null,on=!!(pi&&m.rk&&m.rk.pid===pi.pid&&+m.rate>0&&+m.rk.r!==+m.rate);
+function renderRateNote(){const el=$("rateNote"),m=state.mel,pi=who==="mel"&&CAL?pendingInfo():null,on=!!(pi&&m.rk&&m.rk.pid===pi.pid&&+m.rate>0&&+m.rk.r!==+m.rate&&!(m.rk.auto!=null&&+m.rk.auto===+m.rate));
   el.hidden=!on;if(!on){el.textContent="";return;}
   const d=`${MON[pi.pay.getMonth()]} ${pi.pay.getDate()}`;
   el.innerHTML=`Your ${d} check stays at ${money(+m.rk.r)}. <button type="button" class="mini" id="rateBoth">Use ${money(+m.rate)} there too</button>`;
@@ -1730,7 +1825,7 @@ $("sickTog").onclick=()=>{const s=state[who];s.showSick=!s.showSick;renderSick()
 function snapPeriod(){
   const s=state.mel; if(!CAL||!s.periodId||s.periodId===CAL.id)return;
   const [y,m,d]=s.periodId.split("-").map(Number), st=starts(s);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","rk","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","rk","rz","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   {const av=bxRec(s,"vacBal").a||null,as=bxRec(s,"sickBal").a||null;pr.lv={a:av,v:s.vacBal??"",s:s.sickBal??""};if(as!==av)pr.lv.as=as;}
   {const c0=consStart(s);pr.consW=(String(s.consW??"").trim()===""&&!c0)?"":String(c0);pr.cwf=1;}
   {const w1={};if(boxOff(s,"q160h")===1)w1.q=1;if(boxOff(s,"consW")===1)w1.c=Math.max(0,Math.floor(num(s.consW,0)));if(w1.q||w1.c!=null)pr.w1=w1;else delete pr.w1;}
@@ -1742,7 +1837,7 @@ function histFigures(pr,os,live){
   const oc=calFor(os), c=calc(pr,oc), t=a=>r1((a||[]).reduce((x,v)=>x+(+v||0),0)), f2=v=>Math.round(v*100)/100;
   const e={pay:ymd(oc.pay),reg:r1(c.st),ot:r1(c.ot),dt:r1(c.dt),vac:t(pr.pto),sick:t(pr.sickD),hol:r1(c.holH),
     stPay:f2(c.stPay),otPay:f2(c.otPay),dtPay:f2(c.dtPay),holPay:f2(c.holPay||0),gross:f2(c.gross),fed:f2(c.fed),fica:f2(c.fica),
-    other:f2(c.gross-c.fed-c.fica-c.net),net:f2(c.net),rate:c.r,qEnd:r1(c.qEnd),holW:r1(c.holW||0)};
+    other:f2(c.gross-c.fed-c.fica-c.net),net:f2(c.net),rate:c.r,qEnd:r1(c.qEnd),holW:r1(c.holW||0),stW:c.split?f2(c.stW):undefined};
   const sd=parseDateMDY(pr.senDate); let sickE=Math.max(0,num(pr.sickE,0)),toS=0,toV=0,lawS=0;
   if(sd){const G=perLedger(pr,os,sickE,live?{}:{cal:snapCal(pr,os)});sickE=G.sickE;toS=G.toS;toV=G.toV;lawS=G.lawS;}
   e.sickEEnd=sickE; e.lawS=lawS; e.vacEarned=sd?toV:null; e.sickEarned=sd?toS:null;
@@ -1754,15 +1849,16 @@ function addEnds(){const s=state.mel,h=(s.hist||[])[0];if(!h||h.p)return;if(h.qE
 
 function legacyInit(i,vals,noSave){
   const s=state.mel,h=s.hist[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","rk","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
-  delete pr.exempt; Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","rk","rz","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  delete pr.exempt; delete pr.up2; delete pr.dn1; Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
   if(i===0&&CAL&&s.periodId===CAL.id&&h.pid===ymd(addD(CAL.start,-14))){const wkd=w=>[5,6].some(j=>((+pr.hours[w*7+j]||0)+(+(pr.otD||[])[w*7+j]||0))>0);if(wkd(0)&&wkd(1))pr.consW=String(Math.max(0,consStart(s)-2));}
   pr.cwf=1;
   const unpaid=(pendingInfo()||{}).pid===h.pid;
-  if(unpaid)pr.rate=lastRate(h.pid);
+  if(unpaid){pr.rate=lastRate(h.pid);if(!h.p&&s.rk&&s.rk.pid===h.pid&&s.rk.up2)pr.up2=s.rk.up2;}
   else if(h.p&&+h.p.rate>0){pr.rate=h.p.rate;pr.shift3=h.p.shift3;}
   else if(!(CAL&&h.pid>=ymd(addD(CAL.start,-14)))){const real=s.hist.filter(x=>x!==h&&x.p&&!x.fill&&+x.p.rate>0),nb=real.find(x=>x.pid<h.pid)||real.filter(x=>x.pid>h.pid).pop();
     if(nb){pr.rate=nb.p.rate;pr.shift3=nb.p.shift3;}}
+  if(h.p){if(h.p.up2)pr.up2=h.p.up2;if(h.p.dn1)pr.dn1=h.p.dn1;}
   const endE=Math.max(0,(i===0&&CAL&&h.pid===ymd(addD(CAL.start,-14)))?starts(s).sickE:num(s.sickE,0)), sd=parseDateMDY(s.senDate);
   pr.sickE=String(endE);
   if(sd){const div=vacDivisor(yrsBetween(sd,addD(os,13))),wk=w=>r1(wkWorked(Object.assign({},pr,vals),w)/div);
@@ -1822,7 +1918,8 @@ $("histAdd").onclick=()=>{const b=$("histAddBox");b.hidden=!b.hidden;renderHistA
 function saveHistEdit(i,vals,quiet){
   {const h0=state.mel.hist[i];if(h0&&h0.fill){const P=h0.p,v={hours:P.hours.slice(),otD:(P.otD||[]).slice(),pto:(P.pto||[]).slice(),sickD:(P.sickD||[]).slice(),holD:(P.holD||[]).slice()};["lwD","bvD","mlD","mxD"].forEach(a=>{if(P[a])v[a]=P[a].slice();});Object.assign(v,vals);
     const ui={};["hDay","hIn","hOut","hClaim","hHol","hsS","hsE","hsL","showSick","showLw","showBv","showMl","showMx"].forEach(k=>{if(P[k]!==undefined)ui[k]=P[k];});
-    const ex=!!P.exempt;legacyInit(i,v,true);const nh=state.mel.hist[i];if(ex){const [hy,hm,hd]=nh.pid.split("-").map(Number);nh.p.exempt=true;Object.assign(nh,histFigures(nh.p,new Date(hy,hm-1,hd)));}Object.keys(P).forEach(k=>delete P[k]);Object.assign(P,nh.p,ui);nh.p=P;nh.fill=true;if(!quiet){write();save();render();}return {dQ:0,dV:0,dS:0};}}
+    const ex=!!P.exempt,noQ=h0.qEnd===undefined;legacyInit(i,v,true);const nh=state.mel.hist[i];if(noQ)delete nh.qEnd;
+    if(ex){const [hy,hm,hd]=nh.pid.split("-").map(Number);nh.p.exempt=true;Object.assign(nh,histFigures(nh.p,new Date(hy,hm-1,hd)));}Object.keys(P).forEach(k=>delete P[k]);Object.assign(P,nh.p,ui);nh.p=P;nh.fill=true;if(!quiet){write();save();render();}return {dQ:0,dV:0,dS:0};}}
   const s=state.mel,H=s.hist,h=H[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
   const cEnd=(q,d0)=>calc(q,calFor(d0)).consEnd, cO=cEnd(h.p,os);
   const pre={};for(let j=i-1;j>=0;j--){const L=H[j];if(L.p){const [a,b,c]=L.pid.split("-").map(Number);try{pre[j]=histFigures(L.p,new Date(a,b-1,c));}catch(e){}}}
@@ -1853,21 +1950,22 @@ function saveHistEdit(i,vals,quiet){
   const held=(!lQ&&dQ)||(!lV&&dV)||(!lS&&dS);
   if(!quiet){write(); save(); render();} return held?{dQ:lQ?d0.dQ:0,dV:lV?d0.dV:0,dS:lS?d0.dS:0,held:true}:d0;
 }
-function setHistRate(i,r){const m=state.mel,h=m.hist[i],[y,mo,d]=h.pid.split("-").map(Number);if(!h.p||!(+r>0))return false;
+function setHistRate(i,r,r2){const m=state.mel,h=m.hist[i],[y,mo,d]=h.pid.split("-").map(Number);if(!h.p||!(+r>0))return false;
+  if(r2!==undefined){delete h.p.dn1;delete h.p.up2;if(+r2>0&&c2(+r2)!==c2(+r))h.p.up2=c2(+r2-+r);}
   if((pendingInfo()||{}).pid===h.pid)m.rk={pid:h.pid,r:String(r)};
-  h.p.rate=String(r);const f=histFigures(h.p,new Date(y,mo-1,d));["stPay","otPay","dtPay","holPay","gross","fed","fica","other","net","rate"].forEach(k=>{h[k]=f[k];});return true;}
-function sameRateRun(i,old,dir){const H=state.mel.hist,out=[];for(let j=i+dir;j>=0&&j<H.length;j+=dir){if(!H[j].p||+H[j].p.rate!==+old)break;out.push(H[j].pid);}return out;}
+  h.p.rate=String(r);const f=histFigures(h.p,new Date(y,mo-1,d));["stPay","otPay","dtPay","holPay","gross","fed","fica","other","net","rate","stW"].forEach(k=>{h[k]=f[k];});return true;}
+function sameRateRun(i,old,dir){const H=state.mel.hist,out=[];for(let j=i+dir;j>=0&&j<H.length;j+=dir){if(!H[j].p||H[j].p.dn1||H[j].p.up2||+H[j].p.rate!==+old)break;out.push(H[j].pid);}return out;}
 const hwH=h=>h.holW!=null?h.holW:(h.holPay&&h.rate?r1(h.holPay/(h.rate*2)):0);
 const BON_MIN=4;
 let bonYr=null;
 function bonChecks(Y){const out=[],n0=Math.floor((dayN(new Date(Y,0,1))-dayN(ANCHOR))/14)-3;for(let n=n0;n<n0+33;n++){const q=payFor(n);if(q.d.getFullYear()===Y)out.push({pid:ymd(addD(ANCHOR,14*n)),pay:q.d});}return out;}
 function bonPayday(Y){return bonChecks(Y+1).filter(c=>c.pay.getMonth()===1).pop().pay;}
-const bonWork=q=>q.gross-(q.stPay-q.st*q.r);
+const bonWork=q=>q.gross-(q.stPay-q.stW);
 function bonFigure(Y){const m=state.mel,by=new Map((m.hist||[]).map(h=>[h.pid,h])),all=bonChecks(Y);let work=0,gross=0,have=0,miss=0,gone=0,nowW=0,now=false;const from=ymd(addD(CAL.start,-14*26));
   all.forEach(c=>{if(c.pid>CAL.id)return;
     if(c.pid===CAL.id){if(m.periodId===CAL.id&&+m.rate>0){const q=calc(m);if(q.gross>0){now=true;nowW=bonWork(q);work+=nowW;gross+=q.gross;}}return;}
     const h=by.get(c.pid);if(!h||!h.p||!isFinite(h.gross)||(h.fill&&!(h.gross>0))||!(+h.rate>0)){miss++;if(c.pid<HIST_FROM||c.pid<from)gone++;return;}
-    have++;work+=h.gross-(h.stPay-h.reg*h.rate);gross+=h.gross;});
+    have++;work+=h.gross-(h.stPay-(h.stW!=null?h.stW:h.reg*h.rate));gross+=h.gross;});
   return {all:all.length,have,miss,gone,now,nowW,work,gross,done:all[all.length-1].pid<CAL.id};}
 function renderBonus(){const m=state.mel,box=$("bonus");box.hidden=!CAL;if(!CAL)return;
   const today=dayN(new Date()),cy=CAL.pay.getFullYear(),ys=new Set((m.hist||[]).map(h=>+h.pay.slice(0,4)).concat(cy));
@@ -1917,6 +2015,7 @@ function renderHist(){
         `<div class="hbtns"><button type="button" class="mini hedit">Edit</button><button type="button" class="hdel">Delete</button></div><div class="hform" hidden></div></div>`;
     }else{
     dt.innerHTML=`<summary><span>${md(os)} – ${md(addD(os,13))}<small>Paid ${md(new Date(py,pm-1,pd))}</small></span><b>${money(h.net)}</b></summary><div class="hdet">`+`<p class="hh"><span>${h.reg} Reg · ${r1(h.ot+h.dt+hwH(h))} OT · ${h.vac} Vac · ${h.sick} Sick${[["lwD","LWOP"],["mxD","Misc LWOP"],["bvD","Bereavement"],["mlD","Military"]].map(([a,l])=>(x=>x?` · ${x} ${l}`:"")(r1(((h.p||{})[a]||[]).reduce((t,v)=>t+(+v||0),0)))).join("")}</span></p>`+
+      (h.p&&(h.p.dn1||h.p.up2)?row("Rate",`${money(c2((+h.p.rate||0)-(+h.p.dn1||0)))}, then ${money(c2((+h.p.rate||0)+(+h.p.up2||0)))} in week 2`):"")+
       row("Straight time",money(h.stPay))+row(`OT 1.5× (${h.ot} hrs)`,money(h.otPay))+row(`Double time (${h.dt} hrs)`,money(h.dtPay))+(h.holPay?row(`Holiday worked 2× (${hwH(h)} hrs)`,money(h.holPay)):"")+
       row("Gross",money(h.gross),"t")+row(h.p&&h.p.exempt?"Federal income tax (W-4 exempt)":"Federal income tax","−"+money(h.fed))+row("Social Security + Medicare","−"+money(h.fica))+row("Everything else","−"+money(h.other))+
       row("Take-home",money(h.net),"t")+
@@ -1930,12 +2029,13 @@ function renderHist(){
     const ed=dt.querySelector(".hedit");
     if(ed)ed.addEventListener("click",()=>{const f=dt.querySelector(".hform");if(!f.hidden){f.hidden=true;return;}
       const P=h.p||{hours:[],otD:[],pto:[],sickD:[]},v=(a,k)=>{const x=+(P[a]||[])[k]||0;return x?x:"";};
-      const t=(h.p?"":`<p class="hint">Saved before daily hours were kept. Enter its hours once and it works like the others.</p>`)+`<div class="field hrate"><label for="hr-${h.pid}">Hourly rate ($)</label><input id="hr-${h.pid}" type="number" inputmode="decimal" step="0.01" min="0" value="${h.p?+h.p.rate||"":""}" placeholder="${+state.mel.rate||""}"></div>`+hoursGrid(os,P);
+      const sp=!!(h.p&&(h.p.dn1||h.p.up2)),w1r=sp?c2((+h.p.rate||0)-(+h.p.dn1||0)):0,w2r=sp?c2((+h.p.rate||0)+(+h.p.up2||0)):0;
+      const t=(h.p?"":`<p class="hint">Saved before daily hours were kept. Enter its hours once and it works like the others.</p>`)+(sp?`<div class="hrates"><div class="field hrate"><label for="hr-${h.pid}">Week 1 rate ($)</label><input id="hr-${h.pid}" type="number" inputmode="decimal" step="0.01" min="0" value="${w1r}"></div><div class="field hrate hrate2"><label for="hr2-${h.pid}">Week 2 rate ($)</label><input id="hr2-${h.pid}" type="number" inputmode="decimal" step="0.01" min="0" value="${w2r}"></div></div>`:`<div class="field hrate"><label for="hr-${h.pid}">Hourly rate ($)</label><input id="hr-${h.pid}" type="number" inputmode="decimal" step="0.01" min="0" value="${h.p?+h.p.rate||"":""}" placeholder="${+state.mel.rate||""}"></div>`)+hoursGrid(os,P);
 
       f.innerHTML=t+`<div class="hbtns"><button type="button" class="mini hsave">Save changes</button><button type="button" class="mini hcancel">Cancel</button></div>`;f.hidden=false;wireGrid(f);
       f.querySelector(".hcancel").onclick=()=>{f.hidden=true;};
-      f.querySelector(".hsave").onclick=()=>{const vals=gridVals(f),nr=f.querySelector(".hrate input").value,oldR=h.p?h.p.rate:"",newR=+nr>0&&+nr!==+oldR;
-        const setR=()=>{if(!newR||!setHistRate(i,nr))return;if(who==="prev")write();save();const nh=state.mel.hist[i];if(+oldR>0)nh._fix={r:nr,later:sameRateRun(i,oldR,-1),earlier:sameRateRun(i,oldR,1)};};
+      f.querySelector(".hsave").onclick=()=>{const vals=gridVals(f),nr=f.querySelector(".hrate input").value,nr2=sp?f.querySelector(".hrate2 input").value:undefined,oldR=sp?w1r:h.p?h.p.rate:"",newR=+nr>0&&(+nr!==+oldR||(sp&&c2(+nr2||0)!==w2r));
+        const setR=()=>{if(!newR||!setHistRate(i,nr,sp?(+nr2>0?nr2:nr):undefined))return;if(who==="prev")write();save();const nh=state.mel.hist[i];if(!sp&&+oldR>0)nh._fix={r:nr,later:sameRateRun(i,oldR,-1),earlier:sameRateRun(i,oldR,1)};};
 
         if(!h.p||h.fill){if(!h.p)legacyInit(i,vals);else saveHistEdit(i,vals,true);const nh=state.mel.hist[i];nh.fill=true;save();setR();nh._open=true;nh._msg=`Saved. Take-home for this period: ${money(nh.net)}. Today's quarter OT and PTO already had these hours, so they didn't change.`;renderHist();return;}
         const old=h.net,r=saveHistEdit(i,vals),nh=state.mel.hist[i],bits=[];setR();
@@ -1988,7 +2088,7 @@ function renderQRoll(){
 }
 function autoRoll(){const m=state.mel;if(!CAL||m.periodId===undefined||m.periodId>=CAL.id)return false;
   const w0=who;if(who!=="mel"){read();who="mel";PPID=null;PLID=null;write();}
-  read();snapPeriod();rollLeave();rollQuarter();addEnds();m.anch=CAL.id;delete m.cpd;delete m.bx;delete m.exempt;$("exempt").checked=false;XROWS.forEach(r=>{m[r[1]]=false;});clearDays();
+  const endedPid=m.periodId;read();snapPeriod();raiseRoll(endedPid);rollLeave();rollQuarter();addEnds();m.anch=CAL.id;delete m.cpd;delete m.bx;delete m.exempt;$("exempt").checked=false;XROWS.forEach(r=>{m[r[1]]=false;});clearDays();
   m.hDay=null;hdPick=null;write();render();
   if(m.plans)Object.keys(m.plans).forEach(pid=>{if(pid<=CAL.id)delete m.plans[pid];});
   if(w0==="tif"){read();who="tif";write();render();}
@@ -2179,15 +2279,16 @@ function fixHolBleed(){
       Object.assign(h,f,{pid:h.pid,p:h.p,st:h.st,sig:hrsSig(h.p)});}
   }catch(e){}
 }
-function tick(){const t=new Date(),c=calFor(t);const changed=!CAL||c.todayYmd!==CAL.todayYmd,newPer=!!CAL&&c.id!==CAL.id;CAL=c;if(!changed)return;if(autoRoll()||newPer)defaultView();render();}
+function tick(){const t=new Date(),c=calFor(t);const changed=!CAL||c.todayYmd!==CAL.todayYmd,newPer=!!CAL&&c.id!==CAL.id;CAL=c;if(!changed)return;if(autoRoll()||newPer)defaultView();raiseDay();render();}
 setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
-const NOTES_VERSION=58;
+const NOTES_VERSION=59;
 const NOTES=[
-  'Got a raise? Changing your rate no longer changes last period’s check while you wait for it to pay',
-  'Wrong rate on an old check? Open it in History and tap Edit to fix it',
-  'Yearly bonus is at the top of History. For a full 2027 number, keep your hours right starting with the check paid Jan 7'
+  'New: the app adds your raises for you. The 50¢ step every 6 months comes from your seniority date, and the percent raise in September is in too',
+  'It tells you when it adds one, and you can undo it. To turn raises off, open Your setup and look under Hourly rate',
+  'A raise that starts in week 2 of a check is figured right, with each week at its own rate',
+  'Plan shows future checks with your raises in them'
 ];
 function showNotes(){if(!ack){$("ackBox").hidden=false;try{$("ackOk").focus();}catch(e){}return;}if(seen<NOTES_VERSION){$("wnList").innerHTML=NOTES.map(n=>`<li>${n}</li>`).join("");$("whatsnew").hidden=false;try{$("wnOk").focus();}catch(e){}}}
 function closeNotes(){seen=NOTES_VERSION;$("whatsnew").hidden=true;save();}
@@ -2232,6 +2333,7 @@ function fixBoxes(){const m=state.mel;if(!CAL||m.periodId!==CAL.id||m.bx||!m.anc
 {const m=state.mel;if(!m.cpl){if(m.cpd)m.cpl=m.cpd;else if(m.anch&&m.anch!==m.periodId)m.cpl=m.anch;}}
 if(state.mel.plans&&CAL)Object.keys(state.mel.plans).forEach(pid=>{if(pid<=CAL.id)delete state.mel.plans[pid];});
 syncToggle();renderMine();
+raiseInit();raiseDay();
 write(); render();
 autoRoll(); defaultView();
 let notesShown=false;

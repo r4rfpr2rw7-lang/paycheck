@@ -538,13 +538,18 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
 .bonus summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:800;font-size:16px;padding:2px 0 6px}
 .bonus summary::-webkit-details-marker{display:none}
 .bonus summary small{display:block;color:var(--muted);font-size:13px;font-weight:600;margin-top:2px}
-.bonus summary b{font-size:19px;white-space:nowrap}
+.bonus summary b{font-size:19px;white-space:nowrap;margin-left:auto}
+.bonus summary::after{content:"";flex:none;width:9px;height:9px;margin:-5px 3px 0 2px;border:solid var(--accent);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);transition:transform .15s}
+.bonus[open]>summary::after{transform:rotate(225deg);margin-top:5px}
+@media (prefers-reduced-motion:reduce){.bonus summary::after{transition:none}}
 .bonus .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 10px}
 .bonus .field{min-width:0}
 .bonus .hdet{margin-top:10px}
 .bonus .hdet p{display:flex;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-top:1px dotted var(--line);font-size:14.5px;font-weight:600}
 .bonus .hdet p span:last-child{text-align:right}
 .bonus .hdet p.t{font-weight:900}
+.hist .hrate{margin:10px 0 4px;max-width:180px}
+.hist .hfix{display:block;margin:6px 0}
 .hist .hyear{font-weight:800;font-size:14px;color:var(--muted);margin:16px 0 6px}
 </style>
 </head>
@@ -580,6 +585,7 @@ input[type=number],input[type=text],select,#xBox{border-width:1px;border-radius:
       <p class="label">Pay setup</p>
       <div class="row">
         <div class="field"><label for="rate">Hourly rate ($)</label><input id="rate" type="number" step="0.01"></div>
+        <p class="hint" id="rateNote" style="grid-column:1/-1;margin:0" hidden></p>
         <div class="field"><label for="k401">401(k) pre-tax %</label><input id="k401" type="number" step="0.5"></div>
         <div class="field"><label for="k401r">401(k) Roth %</label><input id="k401r" type="number" step="0.5" min="0" placeholder="0"></div>
         <div class="field"><label for="k401a">401(k) after-tax %</label><input id="k401a" type="number" step="0.5" min="0" placeholder="0"></div>
@@ -981,7 +987,8 @@ function read(){
   s.med=$("med").value; s.duesAmt=$("duesAmt").value; s.mnpl=$("mnpl").value;
   {const y0=String(s.ytd??""),y1=$("ytd").value;s.ytd=y1;
     if(y1==="")delete s.ytdYr; else if(y1!==y0)s.ytdYr=new Date().getFullYear(); else if(!s.ytdYr)s.ytdYr=2026;}
-  s.fs=$("fs").value; s.rate=$("rate").value; s.k401=$("k401").value; s.extra=$("extra").value; s.loan=$("loan").value;
+  s.fs=$("fs").value; s.rate=who==="prev"?lastRate(PPID):$("rate").value;
+  s.k401=$("k401").value; s.extra=$("extra").value; s.loan=$("loan").value;
   s.hours=DEF.map((_,i)=>+$("h"+i).value||0);
   s.otD=DEF.map((_,i)=>+$("o"+i).value||0);
   s.pto=DEF.map((_,i)=>+$("p"+i).value||0);
@@ -1336,7 +1343,7 @@ function flashGrid(moved){
 }
 function render(){noteStartE();renderQEnd();
   const moved=normalizeDays(); if(document.activeElement&&/^(h|o|p|sk|lw)\d+$/.test(document.activeElement.id||""))flashGrid(moved);
-  read();renderQRoll();renderSick();renderAsOfHint();renderConsNote(state[who]);renderSeg();if(!$("histTab").hidden)renderHist();if(!$("calTab").hidden)renderMonth();
+  read(); renderRateNote();renderQRoll();renderSick();renderAsOfHint();renderConsNote(state[who]);renderSeg();if(!$("histTab").hidden)renderHist();if(!$("calTab").hidden)renderMonth();
   const s=state[who];
   if(who==="mel"&&CAL){
     if(s.periodId===undefined)s.periodId=CAL.id;
@@ -1647,7 +1654,19 @@ function renderSeg(){
 }
 const PAY_KEYS=["shift3","rate","k401","k401r","k401a","extra","loan","fs","med","duesAmt","mnpl","ytd","ytdYr","credit","oPre","oPost","espp","step2","senDate"];
 const hrsSig=q=>{const a=[q.hours||[],q.otD||[],q.pto||[],q.sickD||[],(q.holD||[]).map(Boolean)];if((q.bvD||[]).some(v=>+v))a.push(q.bvD);return JSON.stringify(a);};
-function prevSync(){const H=state.mel.hist||[],i=H.findIndex(x=>x.pid===PPID);if(i<0)return;const h=H[i],P=h.p;if(P)PAY_KEYS.forEach(k=>{P[k]=state.mel[k];});
+function lastRate(pid){const m=state.mel;return m.rk&&m.rk.pid===pid&&+m.rk.r>0?m.rk.r:m.rate;}
+function keepRate(old){const m=state.mel,pi=pendingInfo();if(!pi||!(+old>0)||m.periodId!==CAL.id)return;if(m.rk&&m.rk.pid===pi.pid)return;
+  if((m.hist||[]).some(h=>h.pid===pi.pid&&h.p))m.rk={pid:pi.pid,r:String(old)};}
+let rate0=null;
+$("rate").addEventListener("focus",()=>{rate0=who==="mel"?String(state.mel.rate??""):null;});
+$("rate").addEventListener("blur",()=>{rate0=null;});
+$("rate").addEventListener("input",()=>{if(who==="mel")keepRate(rate0!==null?rate0:state.mel.rate);},true);
+function renderRateNote(){const el=$("rateNote"),m=state.mel,pi=who==="mel"&&CAL?pendingInfo():null,on=!!(pi&&m.rk&&m.rk.pid===pi.pid&&+m.rate>0&&+m.rk.r!==+m.rate);
+  el.hidden=!on;if(!on){el.textContent="";return;}
+  const d=`${MON[pi.pay.getMonth()]} ${pi.pay.getDate()}`;
+  el.innerHTML=`Your ${d} check stays at ${money(+m.rk.r)}. <button type="button" class="mini" id="rateBoth">Use ${money(+m.rate)} there too</button>`;
+  $("rateBoth").onclick=()=>{delete state.mel.rk;renderHist();render();save();};}
+function prevSync(){const H=state.mel.hist||[],i=H.findIndex(x=>x.pid===PPID);if(i<0)return;const h=H[i],P=h.p;if(P){PAY_KEYS.forEach(k=>{P[k]=state.mel[k];});P.rate=lastRate(PPID);}
   if(P&&!h.fill&&h.sig&&h.sig!==hrsSig(P)){let old=null;try{old=JSON.parse(h.sig);}catch(e){}
     if(old){const now={hours:P.hours.slice(),otD:(P.otD||[]).slice(),pto:(P.pto||[]).slice(),sickD:(P.sickD||[]).slice(),holD:(P.holD||[]).slice(),bvD:(P.bvD||Array(14).fill(0)).slice()};
       Object.assign(P,{hours:old[0],otD:old[1],pto:old[2],sickD:old[3],holD:old[4],bvD:old[5]||Array(14).fill(0)});saveHistEdit(i,now,true);return;}}
@@ -1711,7 +1730,7 @@ $("sickTog").onclick=()=>{const s=state[who];s.showSick=!s.showSick;renderSick()
 function snapPeriod(){
   const s=state.mel; if(!CAL||!s.periodId||s.periodId===CAL.id)return;
   const [y,m,d]=s.periodId.split("-").map(Number), st=starts(s);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","rk","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   {const av=bxRec(s,"vacBal").a||null,as=bxRec(s,"sickBal").a||null;pr.lv={a:av,v:s.vacBal??"",s:s.sickBal??""};if(as!==av)pr.lv.as=as;}
   {const c0=consStart(s);pr.consW=(String(s.consW??"").trim()===""&&!c0)?"":String(c0);pr.cwf=1;}
   {const w1={};if(boxOff(s,"q160h")===1)w1.q=1;if(boxOff(s,"consW")===1)w1.c=Math.max(0,Math.floor(num(s.consW,0)));if(w1.q||w1.c!=null)pr.w1=w1;else delete pr.w1;}
@@ -1735,11 +1754,14 @@ function addEnds(){const s=state.mel,h=(s.hist||[])[0];if(!h||h.p)return;if(h.qE
 
 function legacyInit(i,vals,noSave){
   const s=state.mel,h=s.hist[i],[y,m,d]=h.pid.split("-").map(Number),os=new Date(y,m-1,d);
-  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
+  const pr=JSON.parse(JSON.stringify(s)); ["hist","plans","planLast","bonPct","bonY","rk","hDay","myPresets","holStash","qRoll","lRoll","anch","bx","seS","calFrom","showLw","showBv","showMl","showMx"].forEach(k=>delete pr[k]);
   delete pr.exempt; Object.assign(pr,vals); if(!vals.holD)pr.holD=Array(14).fill(false); ["lwD","bvD","mlD","mxD"].forEach(a=>{if(!vals[a])pr[a]=Array(14).fill(0);}); pr.consW="0"; pr.q160h="0"; pr.vacBal="0"; pr.sickBal="0";
   if(i===0&&CAL&&s.periodId===CAL.id&&h.pid===ymd(addD(CAL.start,-14))){const wkd=w=>[5,6].some(j=>((+pr.hours[w*7+j]||0)+(+(pr.otD||[])[w*7+j]||0))>0);if(wkd(0)&&wkd(1))pr.consW=String(Math.max(0,consStart(s)-2));}
   pr.cwf=1;
-  if(!(CAL&&h.pid>=ymd(addD(CAL.start,-14)))){const real=s.hist.filter(x=>x!==h&&x.p&&!x.fill&&+x.p.rate>0),nb=h.p&&+h.p.rate>0?h:(real.find(x=>x.pid<h.pid)||real.filter(x=>x.pid>h.pid).pop());
+  const unpaid=(pendingInfo()||{}).pid===h.pid;
+  if(unpaid)pr.rate=lastRate(h.pid);
+  else if(h.p&&+h.p.rate>0){pr.rate=h.p.rate;pr.shift3=h.p.shift3;}
+  else if(!(CAL&&h.pid>=ymd(addD(CAL.start,-14)))){const real=s.hist.filter(x=>x!==h&&x.p&&!x.fill&&+x.p.rate>0),nb=real.find(x=>x.pid<h.pid)||real.filter(x=>x.pid>h.pid).pop();
     if(nb){pr.rate=nb.p.rate;pr.shift3=nb.p.shift3;}}
   const endE=Math.max(0,(i===0&&CAL&&h.pid===ymd(addD(CAL.start,-14)))?starts(s).sickE:num(s.sickE,0)), sd=parseDateMDY(s.senDate);
   pr.sickE=String(endE);
@@ -1831,6 +1853,10 @@ function saveHistEdit(i,vals,quiet){
   const held=(!lQ&&dQ)||(!lV&&dV)||(!lS&&dS);
   if(!quiet){write(); save(); render();} return held?{dQ:lQ?d0.dQ:0,dV:lV?d0.dV:0,dS:lS?d0.dS:0,held:true}:d0;
 }
+function setHistRate(i,r){const m=state.mel,h=m.hist[i],[y,mo,d]=h.pid.split("-").map(Number);if(!h.p||!(+r>0))return false;
+  if((pendingInfo()||{}).pid===h.pid)m.rk={pid:h.pid,r:String(r)};
+  h.p.rate=String(r);const f=histFigures(h.p,new Date(y,mo-1,d));["stPay","otPay","dtPay","holPay","gross","fed","fica","other","net","rate"].forEach(k=>{h[k]=f[k];});return true;}
+function sameRateRun(i,old,dir){const H=state.mel.hist,out=[];for(let j=i+dir;j>=0&&j<H.length;j+=dir){if(!H[j].p||+H[j].p.rate!==+old)break;out.push(H[j].pid);}return out;}
 const hwH=h=>h.holW!=null?h.holW:(h.holPay&&h.rate?r1(h.holPay/(h.rate*2)):0);
 const BON_MIN=4;
 let bonYr=null;
@@ -1871,7 +1897,7 @@ $("bonPct").addEventListener("input",e=>{e.stopPropagation();const v=$("bonPct")
 $("bonYtd").addEventListener("input",e=>{e.stopPropagation();const m=state.mel,v=$("bonYtd").value,o=m.bonY||(m.bonY={});if(v==="")delete o[bonYr];else o[bonYr]=v;save();renderBonus();},true);
 function renderHist(){
   {const pi=CAL&&pendingInfo(),m=state.mel;if(pi&&who!=="prev"&&m.periodId===CAL.id){const h=(m.hist||[]).find(x=>x.pid===pi.pid);
-    if(h&&h.p){PAY_KEYS.forEach(k=>{h.p[k]=m[k];});try{Object.assign(h,histFigures(h.p,pi.st));}catch(e){}}}}
+    if(h&&h.p){PAY_KEYS.forEach(k=>{h.p[k]=m[k];});h.p.rate=lastRate(pi.pid);try{Object.assign(h,histFigures(h.p,pi.st));}catch(e){}}}}
   renderBonus();
   const L=state.mel.hist||[], el=$("histList"); el.textContent="";
   if(!L.length){el.innerHTML=`<p class="hint">Nothing yet. Each pay period lands here when the next one starts.</p>`;return;}
@@ -1885,31 +1911,34 @@ function renderHist(){
     const dt=document.createElement("details"); if(h._open)dt.open=true;
     if(h.stub&&!h.p){
       dt.innerHTML=`<summary><span>${md(os)} – ${md(addD(os,13))}<small>Paid ${md(new Date(py,pm-1,pd))} · hours not saved</small></span><b>–</b></summary><div class="hdet">`+
-        `<p class="hh"><span>This period ended before History was added, so its daily hours weren't kept. Tap Edit hours to add them and see this check.</span></p>`+
+        `<p class="hh"><span>This period ended before History was added, so its daily hours weren't kept. Tap Edit to add them and see this check.</span></p>`+
         (h.otAdd!=null?row("Quarter OT added",`+${h.otAdd} hrs`):"")+(h.vacEarned!=null?row("Vacation earned",`+${h.vacEarned} hrs`)+row("Sick leave earned",`+${h.sickEarned} hrs`)+row("Vacation used",`${h.vacUsedS} hrs`)+row("Sick used",`${h.sickUsedS} hrs`):"")+
         (h.qEnd!=null?row("Quarter OT at end",h.qEnd+" hrs"):"")+(h.vacEnd!=null?row("Vacation at end",h.vacEnd+" hrs"):"")+(h.sickEnd!=null?row("Sick at end",h.sickEnd+" hrs"):"")+
-        `<div class="hbtns"><button type="button" class="mini hedit">Edit hours</button><button type="button" class="hdel">Delete</button></div><div class="hform" hidden></div></div>`;
+        `<div class="hbtns"><button type="button" class="mini hedit">Edit</button><button type="button" class="hdel">Delete</button></div><div class="hform" hidden></div></div>`;
     }else{
     dt.innerHTML=`<summary><span>${md(os)} – ${md(addD(os,13))}<small>Paid ${md(new Date(py,pm-1,pd))}</small></span><b>${money(h.net)}</b></summary><div class="hdet">`+`<p class="hh"><span>${h.reg} Reg · ${r1(h.ot+h.dt+hwH(h))} OT · ${h.vac} Vac · ${h.sick} Sick${[["lwD","LWOP"],["mxD","Misc LWOP"],["bvD","Bereavement"],["mlD","Military"]].map(([a,l])=>(x=>x?` · ${x} ${l}`:"")(r1(((h.p||{})[a]||[]).reduce((t,v)=>t+(+v||0),0)))).join("")}</span></p>`+
       row("Straight time",money(h.stPay))+row(`OT 1.5× (${h.ot} hrs)`,money(h.otPay))+row(`Double time (${h.dt} hrs)`,money(h.dtPay))+(h.holPay?row(`Holiday worked 2× (${hwH(h)} hrs)`,money(h.holPay)):"")+
       row("Gross",money(h.gross),"t")+row(h.p&&h.p.exempt?"Federal income tax (W-4 exempt)":"Federal income tax","−"+money(h.fed))+row("Social Security + Medicare","−"+money(h.fica))+row("Everything else","−"+money(h.other))+
       row("Take-home",money(h.net),"t")+
       (h.vacEarned!=null?row("Vacation earned","+"+h.vacEarned+" hrs")+row("Sick leave earned","+"+h.sickEarned+" hrs"):(()=>{const sd=parseDateMDY((h.p||state.mel).senDate);if(!sd)return row("PTO earned","add seniority date");const T=r1((h.reg+h.ot+h.dt)/vacDivisor(yrsBetween(sd,addD(os,13))));return row("PTO earned (vacation + sick)","+"+T+" hrs");})())+(h.qEnd!==undefined?row("Quarter OT at end",h.qEnd+" hrs"):"")+(h.vacEnd!==undefined?row("Vacation at end",h.vacEnd+" hrs"):"")+(h.sickEnd!==undefined?row("Sick at end",h.sickEnd+" hrs"):"")+
-      (h._msg?`<p class="hmsg">${h._msg}</p>`:"")+
-      `<div class="hbtns"><button type="button" class="mini hedit">Edit hours</button><button type="button" class="hdel">Delete</button></div><div class="hform" hidden></div></div>`;}
-    delete h._open; delete h._msg;
+      (h._msg?`<p class="hmsg">${h._msg}</p>`:"")+(h._fix?["later","earlier"].map(k=>h._fix[k].length?`<button type="button" class="mini hfix" data-w="${k}">Use ${money(+h._fix.r)} on the ${h._fix[k].length===1?"":h._fix[k].length+" "}${k} check${h._fix[k].length===1?"":"s"} too</button>`:"").join(""):"")+
+      `<div class="hbtns"><button type="button" class="mini hedit">Edit</button><button type="button" class="hdel">Delete</button></div><div class="hform" hidden></div></div>`;}
+    const fix=h._fix; delete h._open; delete h._msg; delete h._fix;
+    if(fix)dt.querySelectorAll(".hfix").forEach(b=>{b.onclick=()=>{const w=b.dataset.w;let n=0;state.mel.hist.forEach((x,j)=>{if(fix[w].includes(x.pid)&&setHistRate(j,fix.r))n++;});if(who==="prev")write();save();
+      const x=state.mel.hist.find(x=>x.pid===h.pid);if(x){x._open=true;x._msg=`Done. ${n} ${w} check${n===1?"":"s"} now at ${money(+fix.r)}.`;fix[w]=[];x._fix=fix;}renderHist();};});
     const del=dt.querySelector(".hdel"); del.addEventListener("click",()=>confirmTap(del,()=>{if(who==="prev"&&h.pid===PPID){who="mel";PPID=null;selDay=null;write();}state.mel.hist.splice(i,1);save();render();}));
     const ed=dt.querySelector(".hedit");
     if(ed)ed.addEventListener("click",()=>{const f=dt.querySelector(".hform");if(!f.hidden){f.hidden=true;return;}
       const P=h.p||{hours:[],otD:[],pto:[],sickD:[]},v=(a,k)=>{const x=+(P[a]||[])[k]||0;return x?x:"";};
-      const t=(h.p?"":`<p class="hint">Saved before daily hours were kept. Enter its hours once and it works like the others.</p>`)+hoursGrid(os,P);
+      const t=(h.p?"":`<p class="hint">Saved before daily hours were kept. Enter its hours once and it works like the others.</p>`)+`<div class="field hrate"><label for="hr-${h.pid}">Hourly rate ($)</label><input id="hr-${h.pid}" type="number" inputmode="decimal" step="0.01" min="0" value="${h.p?+h.p.rate||"":""}" placeholder="${+state.mel.rate||""}"></div>`+hoursGrid(os,P);
 
       f.innerHTML=t+`<div class="hbtns"><button type="button" class="mini hsave">Save changes</button><button type="button" class="mini hcancel">Cancel</button></div>`;f.hidden=false;wireGrid(f);
       f.querySelector(".hcancel").onclick=()=>{f.hidden=true;};
-      f.querySelector(".hsave").onclick=()=>{const vals=gridVals(f);
+      f.querySelector(".hsave").onclick=()=>{const vals=gridVals(f),nr=f.querySelector(".hrate input").value,oldR=h.p?h.p.rate:"",newR=+nr>0&&+nr!==+oldR;
+        const setR=()=>{if(!newR||!setHistRate(i,nr))return;if(who==="prev")write();save();const nh=state.mel.hist[i];if(+oldR>0)nh._fix={r:nr,later:sameRateRun(i,oldR,-1),earlier:sameRateRun(i,oldR,1)};};
 
-        if(!h.p||h.fill){if(!h.p)legacyInit(i,vals);else saveHistEdit(i,vals,true);const nh=state.mel.hist[i];nh.fill=true;save();nh._open=true;nh._msg=`Saved. Take-home for this period: ${money(nh.net)}. Today's quarter OT and PTO already had these hours, so they didn't change.`;renderHist();return;}
-        const old=h.net,r=saveHistEdit(i,vals),nh=state.mel.hist[i],bits=[];
+        if(!h.p||h.fill){if(!h.p)legacyInit(i,vals);else saveHistEdit(i,vals,true);const nh=state.mel.hist[i];nh.fill=true;save();setR();nh._open=true;nh._msg=`Saved. Take-home for this period: ${money(nh.net)}. Today's quarter OT and PTO already had these hours, so they didn't change.`;renderHist();return;}
+        const old=h.net,r=saveHistEdit(i,vals),nh=state.mel.hist[i],bits=[];setR();
         bits.push(`Take-home ${money(old)} → ${money(nh.net)}`); if(r.dQ)bits.push(`quarter OT ${r.dQ>0?"+":""}${r.dQ}`); if(r.dV)bits.push(`vacation ${r.dV>0?"+":""}${r.dV}`); if(r.dS)bits.push(`sick ${r.dS>0?"+":""}${r.dS}`);
         nh._open=true; nh._msg=`Saved. ${bits.join(" · ")}${(r.dQ||r.dV||r.dS)?". Later periods and today's numbers were updated too.":r.held?". Today's numbers are from your timekeeping page, so they stayed put.":"."}`; renderHist();};
     });
@@ -1979,7 +2008,7 @@ $("xCopy").onclick=()=>{
 $("xLoadOpen").onclick=()=>{const box=$("xBox");box.hidden=false;box.readOnly=false;box.value="";$("xLoad").hidden=false;$("xMsg").textContent=`Paste a setup code. It replaces the setup on ${(PEOPLE[who]||PEOPLE.mel).name}; your hours stay.`;try{box.focus();}catch(e){}};
 $("xLoad").onclick=()=>confirmTap($("xLoad"),()=>{
   let o; try{o=dec($("xBox").value);}catch(e){$("xMsg").textContent="That code didn't work. Copy the whole code, starting with PAY1-, and try again.";return;}
-  read(); const s=state[who]; let n=0; SETUP_KEYS.forEach(k=>{if(o[k]!==undefined){s[k]=o[k];n++;}});
+  read(); const s=state[who]; let n=0; if(who==="mel"&&o.rate!==undefined&&+o.rate!==+s.rate)keepRate(s.rate); SETUP_KEYS.forEach(k=>{if(o[k]!==undefined){s[k]=o[k];n++;}});
   if(!n){$("xMsg").textContent="That code didn't have any setup in it.";return;}
   write(); render(); $("setup").open=true; $("xBox").hidden=true; $("xLoad").hidden=true; $("xMsg").textContent="Setup loaded. Your hours weren't changed.";
 });
@@ -2154,12 +2183,11 @@ function tick(){const t=new Date(),c=calFor(t);const changed=!CAL||c.todayYmd!==
 setInterval(tick,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("defBox").hidden)closeDef();});
-const NOTES_VERSION=57;
+const NOTES_VERSION=58;
 const NOTES=[
-  'New: Yearly bonus, at the top of History. It adds up your pay for hours worked on every check of the year',
-  'History now keeps two years of checks, and you can add ones you missed from the past year',
-  'For a full 2027 bonus number, keep your hours right starting with the check paid Jan 7',
-  '“W-4 exempt on this check” under Deductions shows one check with no federal income tax taken out'
+  'Got a raise? Changing your rate no longer changes last period’s check while you wait for it to pay',
+  'Wrong rate on an old check? Open it in History and tap Edit to fix it',
+  'Yearly bonus is at the top of History. For a full 2027 number, keep your hours right starting with the check paid Jan 7'
 ];
 function showNotes(){if(!ack){$("ackBox").hidden=false;try{$("ackOk").focus();}catch(e){}return;}if(seen<NOTES_VERSION){$("wnList").innerHTML=NOTES.map(n=>`<li>${n}</li>`).join("");$("whatsnew").hidden=false;try{$("wnOk").focus();}catch(e){}}}
 function closeNotes(){seen=NOTES_VERSION;$("whatsnew").hidden=true;save();}
